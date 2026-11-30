@@ -1,6 +1,6 @@
 {
     // The cxx conda env is CONDA_ENV_PREFIX in settings.json (terminal.integrated.env.linux), read here with
-    // ${config:...}. Do not use ${config:terminal.integrated.env.linux.CONDA_ENV_PREFIX}: inside VS Code it is the base env.
+    // ${config:...}. Do not use ${env:CONDA_PREFIX}: inside VS Code it is the base env.
     "version": "0.2.0",
     "configurations": [
         {
