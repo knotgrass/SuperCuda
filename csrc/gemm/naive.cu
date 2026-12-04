@@ -34,13 +34,14 @@ __global__ void naive_gemm(
          * C: M x N    C[rowIdx][colIdx] = C[rowIdx * N + colIdx]
          */
 
-        float c = beta * C[rowIdx * N + colIdx];
+        float c = 0.0f;
 
         for (int k = 0; k < K; k++) {
-            c += alpha * (A[rowIdx * K + k] * B[k * N + colIdx]);
+            c += A[rowIdx * K + k] * B[k * N + colIdx];
         }
 
-        C[rowIdx * N + colIdx] = c;
+        const uint32_t c_Idx = rowIdx * N + colIdx;
+        C[c_Idx] = alpha * c + beta * C[c_Idx];
     }
 }
 
