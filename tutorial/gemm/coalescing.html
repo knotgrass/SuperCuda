@@ -194,7 +194,7 @@ details.sub .nb{padding:0 0 12px;display:flex;flex-direction:column;gap:8px}
 
 <div class="wrap">
   <header>
-    <p class="eyebrow">csrc/sgemm/naive.cu · L21–22 · L61</p>
+    <p class="eyebrow">csrc/gemm/naive.cu · L21–22 · L62</p>
     <h1>Đếm sector trong naive SGEMM</h1>
     <p class="lead">Một warp luôn gồm 32 thread có <code>threadIdx.x</code> liên tiếp. Code chỉ quyết định warp đó đi theo hàng hay theo cột của ma trận. Đi theo hàng: 32 lane đọc 32 float liền nhau, cần 4 sector. Đi theo cột: mỗi lane nằm trong một sector riêng, cần 32 sector.</p>
   </header>
@@ -207,28 +207,35 @@ details.sub .nb{padding:0 0 12px;display:flex;flex-direction:column;gap:8px}
       <h3>1. Code sau khi đổi khớp với siboehm kernel 1</h3>
       <div class="codepair">
         <figure>
-          <figcaption>SuperCuda, sau khi đổi</figcaption>
+          <figcaption>SuperCuda hiện tại, <code>csrc/gemm/naive.cu</code></figcaption>
 <pre><span class="ln">L21</span> rowIdx = blockIdx.x * blockDim.x + <span class="hx">threadIdx.x</span>;
 <span class="ln">L22</span> colIdx = blockIdx.y * blockDim.y + <span class="hy">threadIdx.y</span>;
-<span class="ln">L40</span> c += alpha * (A[rowIdx * K + k] * B[k * N + colIdx]);
-<span class="ln">L60</span> dim3 block(BLOCK, BLOCK);   // BLOCK = 32
-<span class="ln">L61</span> dim3 grid(CEIL_DIV(M, BLOCK), CEIL_DIV(N, BLOCK));</pre>
+<span class="ln">L40</span> c += A[rowIdx * K + k] * B[k * N + colIdx];
+<span class="ln">L44</span> C[c_Idx] = alpha * c + beta * C[c_Idx];
+<span class="ln">L61</span> dim3 block(BLOCK, BLOCK);   // BLOCK = 32
+<span class="ln">L62</span> dim3 grid(CEIL_DIV(M, BLOCK), CEIL_DIV(N, BLOCK));</pre>
         </figure>
         <figure>
           <figcaption>siboehm kernel 1, <code>sgemm_naive</code></figcaption>
 <pre>const uint x = blockIdx.x * blockDim.x + <span class="hx">threadIdx.x</span>;
 const uint y = blockIdx.y * blockDim.y + <span class="hy">threadIdx.y</span>;
 tmp += A[x * K + i] * B[i * N + y];
+C[x * N + y] = alpha * tmp + beta * C[x * N + y];
 dim3 blockDim(32, 32, 1);
 dim3 gridDim(CEIL_DIV(M, 32), CEIL_DIV(N, 32), 1);</pre>
         </figure>
       </div>
-      <p>Hai bên khớp từng dòng: <code>x</code> là rowIdx, <code>y</code> là colIdx, <code>i</code> là k. Cả hai dùng block 32×32. Cả hai đặt grid.x theo M và grid.y theo N.</p>
+      <p>Hai bên khớp từng dòng: <code>x</code> là rowIdx, <code>y</code> là colIdx, <code>i</code> là k, <code>tmp</code> là c. Cả hai dùng block 32×32. Cả hai đặt grid.x theo M và grid.y theo N. Cả hai nhân alpha và cộng beta·C một lần, sau vòng k.</p>
       <details class="sub">
-        <summary>Hai điểm khác nhau (không đổi cách truy cập bộ nhớ)</summary>
+        <summary>Bản cũ nhân alpha trong vòng k (đã sửa)</summary>
         <div class="nb">
-          <p>siboehm nhân alpha một lần ở cuối: <code>C[x * N + y] = alpha * tmp + beta * C[x * N + y];</code>. SuperCuda nhân alpha vào từng số hạng: <code>c += alpha * (A[...] * B[...]);</code>. Kết quả chỉ lệch một chút do làm tròn số thực. Mỗi vòng k của SuperCuda có thêm một phép nhân.</p>
-          <p>siboehm đọc C sau vòng k. SuperCuda đọc C trước vòng k. Cả hai vẫn có 1 lệnh đọc C và 1 lệnh ghi C, nên số sector như nhau.</p>
+          <p>Bản cũ của SuperCuda đặt alpha và beta ở chỗ khác:</p>
+<pre>float c = beta * C[rowIdx * N + colIdx];                  // đọc C trước vòng k
+for (int k = 0; k &lt; K; k++)
+    c += alpha * (A[rowIdx * K + k] * B[k * N + colIdx]);  // nhân alpha K lần
+C[rowIdx * N + colIdx] = c;</pre>
+          <p>Mỗi vòng k của bản cũ cần 2 lệnh: FMUL tính a·b, rồi FFMA tính alpha·(a·b) + c. Bản hiện tại chỉ cần 1 lệnh FFMA tính a·b + c. Với K vòng, bản cũ cần thêm K − 1 lệnh. Bản cũ cũng làm tròn a·b thêm một lần ở mỗi vòng.</p>
+          <p>Bản hiện tại cho c bắt đầu từ 0, vì alpha không được nhân vào phần beta·C. Thay đổi này không đổi cách truy cập bộ nhớ: kernel vẫn có 1 lệnh đọc C và 1 lệnh ghi C.</p>
         </div>
       </details>
     </div>
@@ -247,12 +254,12 @@ dim3 gridDim(CEIL_DIV(M, 32), CEIL_DIV(N, 32), 1);</pre>
     </div>
 
     <div class="qa-block">
-      <h3>3. Code hiện tại đã là kernel 2 của siboehm</h3>
+      <h3>3. Code trước khi đổi là kernel 2 của siboehm</h3>
       <p>Kernel 2 (global memory coalescing) dùng block 1 chiều 1024 thread. Nó chỉ đổi hai dòng tính chỉ số (BLOCKSIZE = 32):</p>
 <pre>const int x = blockIdx.x * BLOCKSIZE + (threadIdx.x / BLOCKSIZE);
 const int y = blockIdx.y * BLOCKSIZE + (threadIdx.x % BLOCKSIZE);
 dim3 blockDim(32 * 32);</pre>
-      <p>Trong block 1 chiều, warp = threadIdx.x / 32 và lane = threadIdx.x % 32. Vậy x (hàng) giữ nguyên trong warp, còn y (cột) tăng theo lane. Code hiện tại có cùng cách ánh xạ: hàng theo <span class="hy">threadIdx.y</span>, cột theo <span class="hx">threadIdx.x</span>.</p>
+      <p>Trong block 1 chiều, warp = threadIdx.x / 32 và lane = threadIdx.x % 32. Vậy x (hàng) giữ nguyên trong warp, còn y (cột) tăng theo lane. Code trước khi đổi (x → col) có cùng cách ánh xạ: hàng theo <span class="hy">threadIdx.y</span>, cột theo <span class="hx">threadIdx.x</span>.</p>
       <p>Blog đo trên RTX A6000 với ma trận 4092×4092:</p>
       <div class="perf">
         <div class="bar"><span>1 · naive</span><div class="track"><div class="fill a" style="width:15.6%"></div></div><span class="v">309,0 GFLOPS</span></div>
@@ -274,8 +281,8 @@ dim3 blockDim(32 * 32);</pre>
         <thead>
           <tr>
             <th>Truy cập</th>
-            <th>Trước · x → col<span class="sub">code hiện tại</span></th>
-            <th>Sau · x → row<span class="sub">giống siboehm kernel 1</span></th>
+            <th>Trước · x → col<span class="sub">code trước khi đổi</span></th>
+            <th>Sau · x → row<span class="sub">code hiện tại, giống siboehm kernel 1</span></th>
           </tr>
         </thead>
         <tbody>
@@ -467,11 +474,11 @@ const HX = '<span class="hx">threadIdx.x</span>', HY = '<span class="hy">threadI
 const CODE_BEFORE =
   '<span class="ln">L21</span> rowIdx = blockIdx.y * blockDim.y + ' + HY + ';\n' +
   '<span class="ln">L22</span> colIdx = blockIdx.x * blockDim.x + ' + HX + ';\n' +
-  '<span class="ln">L61</span> dim3 grid(CEIL_DIV(N, BLOCK), CEIL_DIV(M, BLOCK));';
+  '<span class="ln">L62</span> dim3 grid(CEIL_DIV(N, BLOCK), CEIL_DIV(M, BLOCK));';
 const CODE_AFTER =
   '<span class="ln">L21</span> rowIdx = blockIdx.x * blockDim.x + ' + HX + ';\n' +
   '<span class="ln">L22</span> colIdx = blockIdx.y * blockDim.y + ' + HY + ';\n' +
-  '<span class="ln">L61</span> dim3 grid(CEIL_DIV(M, BLOCK), CEIL_DIV(N, BLOCK));';
+  '<span class="ln">L62</span> dim3 grid(CEIL_DIV(M, BLOCK), CEIL_DIV(N, BLOCK));';
 
 function stepHTML() {
   const { mode, w, k, lane } = state;
@@ -498,7 +505,7 @@ lane = ${HX}</pre>
       const concl = before
         ? `<p>Warp tính 32 phần tử <b>nằm trên một hàng</b> của C (hàng ${w}). Warp nằm ngang trong lưới thread, và nhóm phần tử C cũng nằm ngang.</p>`
         : `<p>Warp tính 32 phần tử <b>nằm trên một cột</b> của C (cột ${w}). Warp vẫn nằm ngang trong lưới thread, nhưng nhóm phần tử C nằm dọc.</p>
-<p>L61 đổi theo: <code>grid.x</code> bây giờ đếm block theo M (hàng), <code>grid.y</code> đếm block theo N (cột).</p>`;
+<p>L62 đổi theo: <code>grid.x</code> bây giờ đếm block theo M (hàng), <code>grid.y</code> đếm block theo N (cột).</p>`;
       return `
 <p>Code quyết định thread nào tính phần tử nào của C. Màu xanh là ${HX} (lane). Màu tím là ${HY} (warp).</p>
 <pre>${before ? CODE_BEFORE : CODE_AFTER}</pre>
@@ -517,7 +524,7 @@ sector = byte / 32 = chỉ số / 8   (chia lấy phần nguyên)</pre>
 <p>Khi warp chạy một lệnh load, L1 gom địa chỉ của 32 lane. L1 xử lý mỗi sector khác nhau một lần. Vậy:</p>
 <div class="rule">số sector của một lệnh = số giá trị khác nhau của (chỉ số / 8) trong 32 lane</div>`;
     case 'A': {
-      const head = `<pre><span class="ln">L40</span> c += alpha * (A[rowIdx * K + k] * B[k * N + colIdx]);</pre>`;
+      const head = `<pre><span class="ln">L40</span> c += A[rowIdx * K + k] * B[k * N + colIdx];</pre>`;
       if (before) return head + `
 <p>Vòng k = ${k}. Mọi lane có rowIdx = ${w}, nên mọi lane có cùng chỉ số:</p>
 <pre>chỉ số = rowIdx·K + k = ${w}·48 + ${k} = ${w * K + k}
@@ -533,7 +540,7 @@ ${verdict(32, 'sector cho mỗi lệnh load A')}
 <p>L1 xử lý 32 × 32 = 1024 byte. Warp chỉ dùng 32 × 4 = 128 byte trong đó (12,5 %).</p>`;
     }
     case 'B': {
-      const head = `<pre><span class="ln">L40</span> c += alpha * (A[rowIdx * K + k] * B[k * N + colIdx]);</pre>`;
+      const head = `<pre><span class="ln">L40</span> c += A[rowIdx * K + k] * B[k * N + colIdx];</pre>`;
       if (before) return head + `
 <p>Vòng k = ${k}. colIdx = lane, nên 32 lane đọc 32 chỉ số liền nhau:</p>
 <pre>chỉ số = k·N + colIdx = ${k}·64 + lane
@@ -549,16 +556,16 @@ ${verdict(1, 'sector cho mỗi lệnh load B')}
 <p>Load B rẻ hơn bản Trước (1 sector thay vì 4). Nhưng load A tăng từ 1 lên 32 sector, nên tổng vẫn tăng.</p>`;
     }
     case 'C': {
-      const head = `<pre><span class="ln">L37</span> float c = beta * C[rowIdx * N + colIdx];
-<span class="ln">L43</span> C[rowIdx * N + colIdx] = c;</pre>
-<p>Kernel đọc C một lần trước vòng k và ghi C một lần sau vòng k. Hai lệnh dùng cùng chỉ số, nên có cùng số sector.</p>`;
+      const head = `<pre><span class="ln">L43</span> const uint32_t c_Idx = rowIdx * N + colIdx;
+<span class="ln">L44</span> C[c_Idx] = alpha * c + beta * C[c_Idx];</pre>
+<p>Sau vòng k, kernel đọc C một lần (<code>beta * C[c_Idx]</code>) và ghi C một lần. Hai lệnh dùng cùng chỉ số <code>c_Idx</code>, nên có cùng số sector.</p>`;
       if (before) return head + `
-<pre>chỉ số = rowIdx·N + colIdx = ${w}·64 + lane
+<pre>c_Idx = rowIdx·N + colIdx = ${w}·64 + lane
 ${sectorLines('C')}</pre>
 <p>32 float liền nhau, bắt đầu ở biên sector, nên cần 128 / 32 = 4 sector.</p>
 ${verdict(4, 'sector cho lệnh đọc, và 4 sector cho lệnh ghi')}`;
       return head + `
-<pre>chỉ số = rowIdx·N + colIdx = lane·64 + ${w}
+<pre>c_Idx = rowIdx·N + colIdx = lane·64 + ${w}
 ${sectorLines('C')}</pre>
 <p>Hai lane cạnh nhau cách nhau N = 64 float, tức 256 byte. 256 lớn hơn 32, nên mỗi lane nằm trong một sector riêng.</p>
 ${verdict(32, 'sector cho lệnh đọc, và 32 sector cho lệnh ghi')}
