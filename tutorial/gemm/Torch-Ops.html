@@ -836,6 +836,92 @@ script/sanitizer.sh memcheck python -m pytest tests -q -x</code></pre><button ty
         </figure>
         <p>Lời gọi <code>gemm.naive(…)</code> chỉ xếp kernel vào hàng đợi của GPU, rồi trả về ngay. Nếu bấm giờ bằng <code>time.time()</code>, bạn đo được 0.011 ms thay vì 11.4 ms: sai 1000 lần. Vì vậy, đặt hai <strong>CUDA event</strong> ở hai đầu lời gọi. GPU tự ghi giờ khi chạy tới mỗi event.</p>
 
+        <h3>Trả về ngay, nhưng kết quả vẫn đúng</h3>
+        <figure class="tl" aria-label="CPU không đợi trong gemm.naive, nhưng đợi trong print(out)">
+          <div class="tl-inner">
+            <span class="tl-lane">CPU</span>
+            <div class="tl-track">
+              <span class="tl-b op" style="--w:9">gemm.naive(…): trả về out</span>
+              <span class="tl-b idle" style="--w:55">print(out): xếp lệnh copy, rồi đứng đợi GPU</span>
+              <span class="tl-b op" style="--w:6">in ra</span>
+            </div>
+            <span class="tl-lane">GPU</span>
+            <div class="tl-track">
+              <span class="tl-b idle" style="--w:4">chờ</span>
+              <span class="tl-b op" style="--w:51">kernel naive: ghi vào out, 11.6 ms</span>
+              <span class="tl-b" style="--w:9">copy GPU→CPU</span>
+              <span class="tl-b idle" style="--w:6">xong</span>
+            </div>
+          </div>
+          <figcaption>Naive 1024³. Kernel và lệnh copy chạy theo thứ tự trên cùng một stream. CPU không đợi trong <code>gemm.naive(…)</code>, nhưng đợi trong <code>print(out)</code>.</figcaption>
+        </figure>
+        <p>“Trả về ngay” nói về <em>thời điểm</em> hàm trả về, không nói về <em>giá trị</em> trong tensor. Launcher <code>run_gemm</code> trong <code>torch_ext/ops.cu</code> chỉ làm ba việc:</p>
+        <ol class="plain">
+          <li>Tạo <code>out = C.clone()</code> trên GPU.</li>
+          <li>Xếp kernel vào stream hiện tại của PyTorch. Kernel sẽ ghi kết quả vào <code>out</code>.</li>
+          <li>Trả về <code>out</code>, không đợi kernel.</li>
+        </ol>
+        <p>Vì vậy, <code>out</code> là một tensor thật, đúng shape, nằm trên GPU. Nhưng lúc Python nhận <code>out</code>, kernel còn đang ghi vào vùng nhớ của nó.</p>
+        <p>Mọi lần đọc giá trị của <code>out</code> về CPU đều đợi kernel. Ví dụ, <code>print(out)</code> chạy theo thứ tự sau:</p>
+        <ol class="plain">
+          <li>PyTorch cần giá trị trên CPU. PyTorch xếp một lệnh copy GPU→CPU vào <strong>cùng stream</strong> với kernel.</li>
+          <li>Stream chạy các lệnh theo đúng thứ tự xếp vào. Lệnh copy chỉ bắt đầu khi kernel xong.</li>
+          <li>PyTorch gọi <code>cudaStreamSynchronize</code>. CPU đứng đợi tới khi lệnh copy xong.</li>
+          <li>Dữ liệu trên CPU là kết quả cuối của kernel. Python in dữ liệu này ra.</li>
+        </ol>
+        <p>Bước 3 là một lần <strong>synchronize ngầm</strong>. Bạn không viết dòng synchronize nào, nhưng PyTorch gọi nó cho bạn.</p>
+        <figure class="code">
+          <figcaption>Thử: đo lúc op trả về và lúc dữ liệu về tới CPU</figcaption>
+<pre><code>import time
+import torch
+import gemm
+
+M = N = K = 1024
+A = torch.randn(M, K, device="cuda")
+B = torch.randn(K, N, device="cuda")
+C = torch.zeros(M, N, device="cuda")
+gemm.naive(A, B, C, 1.0, 0.0)               <span class="c"># warm-up</span>
+torch.cuda.synchronize()
+
+t0 = time.perf_counter()
+out = gemm.naive(A, B, C, 1.0, 0.0)
+t1 = time.perf_counter()
+done = torch.cuda.current_stream().query()  <span class="c"># True: the stream has no work left</span>
+x = out[0, 0].item()                        <span class="c"># copy one value to the CPU</span>
+t2 = time.perf_counter()
+
+print(f"gemm.naive returns after : {(t1 - t0) * 1e3:6.3f} ms")
+print(f"kernel done at return?   : {done}")
+print(f".item() returns after    : {(t2 - t1) * 1e3:6.3f} ms")
+print(f"out == A @ B ?           : {torch.allclose(out, A @ B, rtol=1e-4, atol=1e-3)}")</code></pre>
+        </figure>
+        <figure class="out"><figcaption>Output, ngày 05/12/2026 (chạy với <code>PYTHONPATH=torch_ext</code>)</figcaption>
+<pre><code>gemm.naive returns after :  0.023 ms
+kernel done at return?   : False
+.item() returns after    : 11.626 ms
+out == A @ B ?           : True</code></pre>
+        </figure>
+        <ul>
+          <li><strong><code>query()</code> trả về <code>False</code>:</strong> lúc <code>gemm.naive</code> trả về, sau 0.023 ms, kernel vẫn đang chạy trên GPU.</li>
+          <li><strong><code>.item()</code> mất 11.6 ms:</strong> bằng thời gian của kernel. CPU đợi kernel xong, rồi mới đọc được một số.</li>
+          <li><strong><code>allclose</code> trả về <code>True</code>:</strong> kết quả đúng, dù script không gọi <code>torch.cuda.synchronize()</code> sau lời gọi đo.</li>
+        </ul>
+        <div class="tw"><table>
+          <thead><tr><th>Thao tác</th><th>CPU đợi kernel?</th><th>Hệ quả</th></tr></thead>
+          <tbody>
+            <tr><td>Đọc về CPU: <code>print(out)</code>, <code>out.item()</code>, <code>out.cpu()</code>, <code>out.tolist()</code>, <code>torch.allclose(…)</code></td><td>Có</td><td>Giá trị đúng.</td></tr>
+            <tr><td>Op GPU khác trên cùng stream: <code>out + 1</code>, <code>out.sum()</code>, <code>A @ out</code></td><td>Không</td><td>Giá trị đúng. Op mới xếp sau kernel, nên GPU chỉ chạy op đó khi kernel xong.</td></tr>
+            <tr><td>Đồng hồ CPU quanh lời gọi: <code>time.perf_counter()</code></td><td>Không</td><td>Số đo sai: 0.023 ms thay vì 11.6 ms.</td></tr>
+            <tr><td>Đọc <code>out</code> từ một stream khác, không đồng bộ hai stream</td><td>Không</td><td>Có thể đọc dữ liệu chưa xong.</td></tr>
+          </tbody>
+          <caption>Mỗi thao tác chạy ngay sau <code>out = gemm.naive(…)</code>, trên stream mặc định.</caption>
+        </table></div>
+        <p>Để biết một dòng có synchronize không, gọi <code>torch.cuda.set_sync_debug_mode("warn")</code> trước dòng đó. PyTorch in một cảnh báo ở mỗi lần synchronize. Với <code>out</code> cỡ 1024 × 1024, <code>out.item()</code> gây 1 cảnh báo, còn <code>print(out)</code> gây 89 cảnh báo. <code>gemm.naive(…)</code>, <code>out + 1</code> và <code>out.sum()</code> không gây cảnh báo nào. Chế độ này còn là prototype, và chưa bắt được mọi lần synchronize.</p>
+        <div class="note">
+          <p><strong>Tóm lại</strong> Giá trị đúng không cần bạn gọi synchronize, vì mọi lần đọc về CPU đều đợi kernel. Phép đo thời gian thì cần synchronize, vì đồng hồ CPU không đợi GPU. Vì vậy, phiên bản 1 dùng CUDA event và <code>end.synchronize()</code>.</p>
+        </div>
+
+        <h3>Năm phiên bản</h3>
         <div class="tw"><table>
           <thead><tr><th>Phiên bản</th><th>Thêm gì</th><th>Vì sao</th></tr></thead>
           <tbody>
