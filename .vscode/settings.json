@@ -80,7 +80,10 @@
         "__bit_reference": "cpp",
         "__split_buffer": "cpp",
         "*.cu": "cuda-cpp",
-        "*.cuh": "cuda-cpp"
+        "*.cuh": "cuda-cpp",
+        // Two extensions claim .log: IBM Output Colorizer (language id "Log") and Log File Highlighter (id "log").
+        // Without this line VS Code picks "Log", and logFileHighlighter.customPatterns below never runs.
+        "*.log": "log"
     },
     // CONDA_ENV_PREFIX is the cxx conda env, set once here. tasks.json and launch.json read it as
     // ${config:terminal.integrated.env.linux.CONDA_ENV_PREFIX}; VS Code resolves the ${env:HOME} inside.
@@ -101,5 +104,18 @@
     "python.testing.unittestEnabled": false,
     "python.testing.pytestArgs": [
         "tests"
+    ],
+    // Colours for the `nsys stats` tables saved as reports/*.log. Needs the extension emilast.logfilehighlighter.
+    // The files stay plain text; VS Code adds the colours. Red = the CPU waits for the GPU, blue = first-use
+    // code load, cyan = launch, green = GEMM kernels (<name>_gemm), yellow = NVTX ranges, grey = nsys messages.
+    "logFileHighlighter.customPatterns": [
+        { "pattern": "^ \\*\\* .*$", "foreground": "#c64fd0", "fontWeight": "bold" },
+        { "pattern": "^[ \\t]+(Time \\(%\\)|Range[ \\t]).*$", "fontWeight": "bold" },
+        { "pattern": "^(Processing|Generating|NOTICE|[ \\t]+It is assumed|[ \\t]+Consider using).*$", "foreground": "#808080" },
+        { "pattern": "cuda\\w*Synchronize", "foreground": "#e5484d", "highlightEntireLine": true },
+        { "pattern": "cuLibraryLoadData", "foreground": "#3b82f6", "highlightEntireLine": true },
+        { "pattern": "cu(da)?LaunchKernel", "foreground": "#0ea5b7" },
+        { "pattern": "\\b\\w+_gemm\\b", "foreground": "#2fa84f", "fontWeight": "bold" },
+        { "pattern": "(?<=\\s):[a-z_]\\w*", "foreground": "#c99a00" }
     ]
 }

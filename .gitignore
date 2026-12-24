@@ -17,3 +17,5 @@ __pycache__/
 
 # Local CUTLASS install from script/setup/cutlass.sh (about 1.4 GB)
 libs/
+tmp/
+tmp

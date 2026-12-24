@@ -3,18 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>nsys cho người mới</title>
+<title>Đọc kết quả nsys</title>
+<meta name="claude:search" content="Hướng dẫn tiếng Việt cho người mới về cách đọc kết quả của Nsight Systems (nsys). Phần A dạy cách đọc: mô hình CPU và GPU, các lệnh và report của nsys stats, nghĩa của các cột, 5 hàm CUDA hay gặp và 8 quy tắc đọc. Phần B áp cách đọc đó vào một báo cáo thật của một chương trình GEMM viết bằng PyTorch và CUDA, với bảng lọc theo nhóm hàm, timeline phóng to được, các kết luận và câu hỏi tự kiểm tra. Nền sáng hoặc tối, với các dải màu xanh biển đậm.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE a patient teacher: one step at a time, every term defined, every number measured on this machine
-   IDEA the path of one report: program -> nsys profile -> .nsys-rep -> table / timeline
-   PICTURE the real timeline of reports/gemm.nsys-rep, zoomed in five steps from the whole program to one .item()
-   COLOUR deep sea #0a2540 bands in both themes; sky #8fd3ff GPU work, pink #ff5c8a waits; plain page between
-   TYPE Hanken Grotesk 300 large + text; JetBrains Mono for commands and output
-   LAYOUT one reading column (76ch) for steps; full-width sea band for the timeline; phone: everything stacks */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1724);--ink:light-dark(#14161a,#e4ebf3);--mute:light-dark(#4d5866,#9fb0c3);--rule:light-dark(#d9dee5,#24364b);--head:light-dark(#0a2540,#8fd3ff);--acc:light-dark(#b0124f,#ff86ab);--panel:light-dark(#f3f6f9,#122236);--c1:light-dark(#1f6fbf,#8fd3ff);--c2:light-dark(#b0124f,#ff86ab);--c3:light-dark(#8a6100,#f2c14e);--sea:#0a2540;--sea2:#10335a;--sky:#8fd3ff;--pink:#ff5c8a;--white:#c3d3e6;--steel:#5a7aa8}
+/* VOICE a patient teacher: method first, then the reader's own report, every number measured
+   IDEA two parts. A = how to read any nsys report. B = the same rules applied to reports/gemm.nsys-rep (23/12/2026)
+   PICTURE one line of code -> CUDA calls on the CPU -> work on the GPU; in part B the real timeline, where each table row becomes a box
+   COLOUR same family as "nsys cho người mới": deep sea #0a2540 bands open each part; sky = GPU work, pink = CPU waits, steel = first-use load
+   TYPE Hanken Grotesk 300 large + text; JetBrains Mono for commands, output and names
+   LAYOUT one reading column (76ch); real output in scroll boxes; full-width sea bands for part openers and the timeline; phone: everything stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1724);--ink:light-dark(#14161a,#e4ebf3);--mute:light-dark(#4d5866,#9fb0c3);--rule:light-dark(#d9dee5,#24364b);--head:light-dark(#0a2540,#8fd3ff);--acc:light-dark(#b0124f,#ff86ab);--panel:light-dark(#f3f6f9,#122236);--c1:light-dark(#1f6fbf,#8fd3ff);--c2:light-dark(#b0124f,#ff86ab);--c3:light-dark(#8a6100,#f2c14e);
+--g-wait:light-dark(#c2185b,#ff86ab);--g-load:light-dark(#4a6a9c,#7f9fd0);--g-send:light-dark(#1f6fbf,#8fd3ff);--g-mem:light-dark(#8a6100,#f2c14e);--g-init:light-dark(#8a94a1,#62758c);
+--sea:#0a2540;--sea2:#10335a;--sky:#8fd3ff;--pink:#ff5c8a;--white:#c3d3e6;--steel:#5a7aa8}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -27,94 +30,127 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 "Hanken Grote
 .sea{background:var(--sea);color:#e6f0fb}
 .sea code{background:rgba(143,211,255,.14);color:#fff}
 .sea a{color:#8fd3ff}
-.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,280px);gap:24px 48px;align-items:end}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:24px 48px;align-items:end}
 h1{font-weight:300;font-size:clamp(40px,5.4vw,58px);line-height:1.04;letter-spacing:-.02em;margin:0 0 14px;color:#fff;text-wrap:balance}
 .lede{max-width:66ch;color:#c9dbef;font-size:18px;margin:0}
 .spec{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:14px;color:#c9dbef;border-top:1px solid rgba(143,211,255,.25);padding-top:12px}
 .spec dt{color:#8fb3d6}
 .spec dd{margin:0;color:#fff}
-/* the path of one report */
-.flow{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr) 28px minmax(0,1fr) 28px minmax(0,1.15fr);align-items:center;gap:8px;margin-top:34px}
-.node{border:1px solid rgba(143,211,255,.3);border-radius:12px;padding:12px 14px;background:var(--sea2)}
-.node small{display:block;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:#8fb3d6}
-.node code{display:block;margin:4px 0 2px;background:none;padding:0;color:#fff;font-size:14px;overflow-wrap:normal}
-.node span{display:block;font-size:14.5px;color:#c9dbef}
-.node.hl{border-color:var(--sky)}
-.split{display:grid;gap:8px;padding:0;border:0;background:none}
-.split>div{border:1px solid rgba(143,211,255,.3);border-radius:12px;padding:10px 14px;background:var(--sea2)}
-.arr{text-align:center;color:var(--sky);font-size:22px}
-.arr::before{content:"→"}
+.parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:34px}
+.pcard{border:1px solid rgba(143,211,255,.3);border-radius:12px;padding:16px 18px;background:var(--sea2)}
+.pcard small{display:block;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:#8fb3d6}
+.pcard strong{display:block;font-size:20px;font-weight:600;color:#fff;margin:2px 0 8px}
+.pcard ol{margin:0;padding-left:20px;font-size:15.5px;color:#c9dbef}
+.pcard li{max-width:none}
+.pcard a{text-decoration:none}
+.pcard a:hover{text-decoration:underline}
+.answers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 22px;margin:26px 0 0;padding:0;list-style:none}
+.answers li{border-top:1px solid rgba(143,211,255,.3);padding-top:12px;font-size:15.5px;color:#c9dbef;max-width:none}
+.answers b{display:block;font-weight:300;font-size:30px;line-height:1.15;color:#fff;font-variant-numeric:tabular-nums;margin-bottom:4px}
+.eyebrow{margin:0 0 6px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#8fb3d6}
+.ptitle{font-weight:300;font-size:clamp(30px,4vw,42px);line-height:1.1;letter-spacing:-.015em;margin:0 0 12px;color:#fff;text-wrap:balance}
 .toc{background:var(--bg);border-bottom:1px solid var(--rule)}
-.toc .row{display:flex;gap:4px;overflow-x:auto;max-width:calc(1140px + 10vw);margin:0 auto;padding:6px max(5vw,16px)}
-.toc a{flex:none;padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+.toc .row{display:flex;gap:2px;align-items:center;overflow-x:auto;max-width:calc(1140px + 10vw);margin:0 auto;padding:6px max(5vw,16px)}
+.toc a{flex:none;padding:10px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-weight:600;font-size:14.5px}
 .toc a:hover{background:var(--panel)}
+.toc .tg{flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--head);color:var(--bg);font-weight:700;font-size:13px;margin:0 4px 0 10px}
+.toc .tg:first-child{margin-left:0}
 @media(min-width:900px){.toc{position:sticky;top:0;z-index:5}}
 section{border-bottom:1px solid var(--rule)}
 h2{font-size:clamp(27px,3.2vw,34px);line-height:1.15;letter-spacing:-.01em;font-weight:600;color:var(--head);margin:0 0 16px;text-wrap:balance;display:flex;align-items:baseline;gap:14px}
 .sea h2{color:#fff}
-h2 .num{flex:none;display:inline-grid;place-items:center;width:1.55em;height:1.55em;border-radius:50%;background:var(--head);color:var(--bg);font-size:.8em;font-weight:700;transform:translateY(-.08em)}
+h2 .num{flex:none;display:inline-grid;place-items:center;min-width:2em;height:1.55em;padding:0 .35em;border-radius:999px;background:var(--head);color:var(--bg);font-size:.72em;font-weight:700;transform:translateY(-.1em)}
 .sea h2 .num{background:var(--sky);color:var(--sea)}
-h3{font-size:20px;line-height:1.3;margin:34px 0 10px;color:var(--head)}
+h3{font-size:20px;line-height:1.3;margin:34px 0 10px;color:var(--head);text-wrap:balance}
 .sea h3{color:#fff}
 p,li{max-width:76ch}
 a{color:var(--acc)}
 code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
-.term{font-weight:700}
+.ask{font-size:18.5px;color:var(--head);margin:0 0 14px}
 .cmd{background:#0a2540;color:#e6f0fb;border:1px solid #1d3a5c;border-radius:10px;margin:14px 0;overflow:hidden}
 .sea .cmd{background:#071b31;border-color:rgba(143,211,255,.25)}
 .cmd .bar{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;padding:0 6px 0 14px;border-bottom:1px solid rgba(255,255,255,.08);font-size:13.5px;color:#9fb7d1}
 .copy{min-height:36px;padding:0 14px;border-radius:7px;border:1px solid rgba(143,211,255,.4);background:transparent;color:#e6f0fb;font:600 13.5px "Hanken Grotesk",sans-serif;cursor:pointer}
 .copy:hover{background:rgba(143,211,255,.14)}
-td .copy{color:var(--ink);border-color:var(--rule);background:var(--panel)}
-td .copy:hover{background:var(--rule)}
 pre{margin:0;padding:14px 16px;overflow-x:auto;font:13.5px/1.6 "JetBrains Mono",ui-monospace,monospace}
 pre code{background:none;padding:0;font-size:inherit;overflow-wrap:normal;color:inherit}
 .c{color:#8fb3d6}
 .out{background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:10px;margin:10px 0 16px}
 .out .lbl{padding:8px 16px 0;font-size:13.5px;color:var(--mute)}
-.out pre{font-size:12.5px}
-.out.wide pre{font-size:12px}
-.nowrap td:first-child code{white-space:nowrap}
+.out pre{font-size:12px}
+.out.big pre{font-size:13.5px}
 .out .hi{background:light-dark(#fde7ef,#4a1d30);color:inherit}
+.out .hl{background:light-dark(#e3ebf7,#1d3350);color:inherit}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:15.5px;margin:12px 0 8px}
 th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
 th{font-weight:600;color:var(--head);border-bottom-width:2px}
 td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.nw1 td:first-child code,.nw2 td:nth-child(2) code,.nw3 td:nth-child(3) code{white-space:nowrap}
 td code{white-space:normal}
+caption{caption-side:bottom;text-align:left;font-size:14px;color:var(--mute);padding-top:8px}
 .note{background:var(--panel);border:1px solid var(--rule);border-left:4px solid var(--acc);border-radius:10px;padding:12px 16px;margin:18px 0}
 .note p{margin:6px 0}
 .take{border-left:4px solid var(--c1);padding:4px 0 4px 16px;margin:16px 0;font-size:17.5px}
 .take b{color:var(--head)}
-/* command anatomy */
-.anat{border:1px solid var(--rule);border-radius:12px;padding:16px 18px;margin:18px 0;background:var(--panel)}
-.anat .line{font:15px/1.9 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
-.anat .line span{padding-bottom:3px;border-bottom:3px solid}
-.k1{border-color:var(--c1)!important}.k2{border-color:var(--c2)!important}.k3{border-color:var(--c3)!important}
-.anat ol{margin:12px 0 0;padding-left:0;list-style:none;display:grid;gap:8px}
-.anat li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;font-size:16px}
-.anat li i{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-style:normal;font-weight:700;font-size:13px;color:var(--bg);margin-top:2px}
-.i1{background:var(--c1)}.i2{background:var(--c2)}.i3{background:var(--c3)}
-/* async sketch */
-.async{margin:18px 0 8px;padding:16px 18px 10px;border-radius:12px;background:var(--sea);color:#e6f0fb}
-.arow{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:10px;margin:6px 0}
-.alab{font-weight:600;font-size:14px;color:#cfe0f2;text-align:right}
-.atrack{position:relative;height:34px;background:rgba(255,255,255,.04);border-radius:4px}
-.arow.tags .atrack{height:22px;background:none}
-.atrack i{position:absolute;top:4px;bottom:4px;border-radius:3px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;font-style:normal;font-size:13.5px;font-weight:600;padding-left:6px}
-.atrack .b-call{background:var(--white);padding:0}
-.atrack .b-sync{background:var(--pink);color:var(--sea)}
-.atrack .b-kern{background:var(--sky);color:var(--sea)}
-.atrack .tag{position:absolute;bottom:0;font-size:13px;color:#c9dbef;white-space:nowrap}
-.async figcaption{font-size:14.5px;color:#c9dbef;margin-top:8px}
-/* timeline */
+.chain{display:grid;grid-template-columns:minmax(0,.9fr) 22px minmax(0,1.1fr) 22px minmax(0,1.2fr);gap:8px;align-items:stretch;margin:18px 0 10px}
+.stage{border:1px solid var(--rule);border-radius:12px;padding:12px 14px;background:var(--panel);display:flex;flex-direction:column;gap:8px}
+.stage small{font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stage .where{font-size:13.5px;color:var(--mute);margin-top:auto;padding-top:4px}
+.stage>code{background:none;padding:0;font-size:14px}
+.job{display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:6px 10px;border-radius:6px;border-left:4px solid var(--g-send);background:var(--bg)}
+.job.gpu{border-left-color:var(--c3)}
+.job code{background:none;padding:0;font-size:13.5px}
+.job span{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600;font-size:15px}
+.carr{display:grid;place-items:center;color:var(--mute);font-size:20px}
+.carr::before{content:"→"}
+.scale{display:grid;gap:12px;margin:16px 0 6px}
+.srow{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:4px 16px;align-items:center;font-size:15px}
+.srow b{font-variant-numeric:tabular-nums}
+.sbar{height:16px;border-radius:3px;background:var(--panel);position:relative;overflow:hidden}
+.sbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;min-width:3px}
+.rules{counter-reset:r;list-style:none;padding:0;margin:14px 0;display:grid;gap:12px}
+.rules>li{counter-increment:r;display:grid;grid-template-columns:38px minmax(0,1fr);gap:12px;max-width:860px;border:1px solid var(--rule);border-radius:12px;padding:14px 16px;background:var(--panel)}
+.rules>li::before{content:counter(r);display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--head);color:var(--bg);font-weight:700;font-size:15px}
+.rules b{display:block;font-size:17.5px;color:var(--head)}
+.rules .see{display:inline-block;margin-top:4px;font-size:14px;font-weight:600}
+.gbar{display:flex;height:26px;border-radius:5px;overflow:hidden;margin:14px 0 10px;gap:2px}
+.gbar i{min-width:5px}
+.gkey{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px 18px;margin:0 0 6px;padding:0;list-style:none;font-size:15px}
+.gkey li{max-width:none;display:grid;grid-template-columns:16px minmax(0,1fr);gap:2px 8px}
+.gkey i{width:14px;height:14px;border-radius:3px;margin-top:5px}
+.gkey b{font-variant-numeric:tabular-nums}
+.gkey span{grid-column:2;color:var(--mute);font-size:14px}
+.fchips{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
+.fchip{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);font:600 14.5px "Hanken Grotesk",sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.fchip:hover{background:var(--panel)}
+.fchip[aria-pressed=true]{background:var(--head);border-color:var(--head);color:var(--bg)}
+.fchip i{width:10px;height:10px;border-radius:2px}
+.pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:13.5px;font-weight:600}
+.pill i{width:10px;height:10px;border-radius:2px;flex:none}
+.g-wait{background:var(--g-wait)}.g-load{background:var(--g-load)}.g-send{background:var(--g-send)}.g-mem{background:var(--g-mem)}.g-init{background:var(--g-init)}
+#apiTable td:first-child code{white-space:nowrap}
+#apiTable tr.dim td{color:var(--mute)}
+.calls{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px;padding:0;list-style:none}
+.calls li{border:1px solid var(--rule);border-radius:8px;padding:5px 10px;font-size:14.5px;background:var(--panel);max-width:none}
+.calls b{font-variant-numeric:tabular-nums}
+.calls .long{border-color:var(--g-wait);border-width:2px}
+.steps{counter-reset:s;list-style:none;padding:0;margin:14px 0;display:grid;gap:10px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:baseline;max-width:820px}
+.steps li::before{content:counter(s);display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--head);color:var(--bg);font-weight:700;font-size:15px}
+.yes{font-weight:700;color:var(--acc)}
+.rtag{display:inline-block;font-size:12.5px;font-weight:700;letter-spacing:.04em;padding:1px 8px;border-radius:999px;border:1px solid var(--head);color:var(--head);margin-right:6px;white-space:nowrap;text-decoration:none;vertical-align:1px}
+details{border:1px solid var(--rule);border-radius:10px;margin:10px 0;background:var(--panel);max-width:820px}
+summary{cursor:pointer;padding:12px 16px;font-weight:600;min-height:44px}
+details>div{padding:0 16px 12px}
+details p{margin:6px 0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .chip{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(143,211,255,.4);background:transparent;color:#e6f0fb;font:600 14.5px "Hanken Grotesk",sans-serif;cursor:pointer}
 .chip:hover{background:rgba(143,211,255,.12)}
 .chip[aria-pressed=true]{background:var(--sky);border-color:var(--sky);color:var(--sea)}
 .chip b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;margin-right:7px;font-size:12px;background:rgba(143,211,255,.22)}
 .chip[aria-pressed=true] b{background:var(--sea);color:var(--sky)}
-.story{min-height:5.2em;margin:14px 0 0;padding:14px 16px;border-radius:10px;background:var(--sea2);border:1px solid rgba(143,211,255,.22);color:#e6f0fb;font-size:16.5px;max-width:none}
+.story{min-height:6.6em;margin:14px 0 0;padding:14px 16px;border-radius:10px;background:var(--sea2);border:1px solid rgba(143,211,255,.22);color:#e6f0fb;font-size:16.5px;max-width:none}
 .story b{color:#fff}
 .fig{position:relative;height:300px;margin-top:12px}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
@@ -139,24 +175,16 @@ td code{white-space:normal}
 .readout{min-height:50px;margin-top:6px;padding:12px 14px;border-radius:8px;background:rgba(255,255,255,.06);font-size:15px;color:#dbe8f6}
 .readout b{color:#fff}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 0;padding:0;list-style:none;font-size:14px;color:#c9dbef}
+.legend li{max-width:none}
 .legend i{display:inline-block;width:16px;height:11px;border-radius:2px;margin-right:7px;vertical-align:-1px}
 .figcap{font-size:14.5px;color:#9fb7d1;margin:10px 0 0;max-width:none}
-.signs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
-.sign{background:var(--sea2);border:1px solid rgba(143,211,255,.22);border-radius:12px;padding:16px 18px}
-.sign strong{display:block;font-size:17px;color:#fff;margin-bottom:6px}
-.sign p{margin:0;font-size:15.5px;color:#c9dbef}
-.sign i{display:inline-block;width:22px;height:12px;border-radius:2px;margin-right:8px;vertical-align:0}
 .ui{margin:10px 0 0;padding-left:20px;color:#dbe8f6}
 .ui li{margin:6px 0}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:18px;margin-top:18px}
-.card{border:1px solid var(--rule);border-radius:12px;padding:18px 18px 8px;background:var(--panel)}
-.card h3{margin-top:0}
-.card .cmd{margin:10px 0}
-.card p{font-size:16px}
-button:focus-visible,a:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
-@media(max-width:860px){.flow{grid-template-columns:minmax(0,1fr)}.arr::before{content:"↓"}.arr{font-size:18px;line-height:1}.signs{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:760px){.top{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){body{font-size:16.5px}.fig{height:276px}table{font-size:14px}th,td{padding:7px 5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-weight:600;font-size:13px;color:var(--mute)}.stack td.num{text-align:left}}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+@media(max-width:900px){.answers{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.chain{grid-template-columns:minmax(0,1fr)}.carr::before{content:"↓"}.carr{font-size:18px;line-height:1}}
+@media(max-width:760px){.top,.parts{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){body{font-size:16.5px}.answers{grid-template-columns:minmax(0,1fr)}.fig{height:276px}table{font-size:14px}th,td{padding:7px 5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-weight:600;font-size:13px;color:var(--mute)}.stack td.num{text-align:left}.stack tr[hidden]{display:none}.rules>li{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -165,332 +193,620 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--pink);outline-offse
   <div class="wrap">
     <div class="top">
       <div>
-        <h1>nsys cho người mới</h1>
-        <p class="lede">Trang này dạy bạn profile cả một chương trình bằng Nsight Systems (nsys). <b>Profile</b> nghĩa là đo xem thời gian của chương trình nằm ở đâu. Bạn làm 3 bước: chạy chương trình dưới nsys, đọc bảng số, rồi xem timeline. Ví dụ dùng file <code>benchmarks/profile_gemm.py</code> của bạn.</p>
+        <h1>Đọc kết quả nsys</h1>
+        <p class="lede">Trang này có 2 phần. Phần A dạy cách đọc: mô hình, các lệnh của nsys, nghĩa của các cột, 5 hàm CUDA hay gặp và 8 quy tắc. Phần B áp cách đọc đó vào báo cáo của bạn, rồi rút ra kết luận.</p>
       </div>
       <dl class="spec">
-        <dt>Ngày đo</dt><dd>5/12/2026</dd>
-        <dt>GPU</dt><dd>RTX 5060 Ti</dd>
-        <dt>Phần mềm</dt><dd>nsys 2026.5.2, torch 2.15.0+cu134</dd>
+        <dt>Chương trình</dt><dd><code>benchmarks/profile_gemm.py</code></dd>
         <dt>Báo cáo</dt><dd><code>reports/gemm.nsys-rep</code></dd>
+        <dt>Ngày đo</dt><dd>23/12/2026</dd>
+        <dt>GPU</dt><dd>RTX 5060 Ti</dd>
+        <dt>Phần mềm</dt><dd>nsys 2026.5.2</dd>
       </dl>
     </div>
-
-    <div class="flow" role="img" aria-label="Chương trình chạy dưới nsys profile, nsys ghi file reports/gemm.nsys-rep, rồi bạn đọc file đó bằng nsys stats hoặc nsys-ui">
-      <div class="node"><small>Chương trình</small><code>python <wbr>benchmarks/<wbr>profile_gemm.py</code><span>chạy như bình thường</span></div>
-      <div class="arr" aria-hidden="true"></div>
-      <div class="node hl"><small>Bước 1</small><code>nsys profile</code><span>chạy chương trình và ghi lại mọi việc của CPU, GPU</span></div>
-      <div class="arr" aria-hidden="true"></div>
-      <div class="node"><small>File báo cáo</small><code>reports/gemm.nsys-rep</code><span>một file chứa tất cả</span></div>
-      <div class="arr" aria-hidden="true"></div>
-      <div class="node split">
-        <div><small>Bước 2</small><code>nsys stats</code><span>bảng số: tổng thời gian</span></div>
-        <div><small>Bước 3</small><code>nsys-ui</code><span>timeline: thứ tự theo thời gian</span></div>
+    <div class="parts">
+      <div class="pcard"><small>Phần A · dùng cho mọi báo cáo</small><strong>Cách đọc</strong>
+        <ol>
+          <li><a href="#a-mo-hinh">Mô hình: CPU gửi việc, GPU làm sau</a></li>
+          <li><a href="#a-lenh">Các lệnh của nsys và các report</a></li>
+          <li><a href="#a-cot">Các cột của một bảng</a></li>
+          <li><a href="#a-ham">5 hàm CUDA hay xuất hiện</a></li>
+          <li><a href="#a-ten">Tên kernel đến từ đâu</a></li>
+          <li><a href="#a-quy-tac">8 quy tắc đọc</a></li>
+          <li><a href="#a-quy-trinh">Quy trình đọc một báo cáo</a></li>
+        </ol>
+      </div>
+      <div class="pcard"><small>Phần B · báo cáo ngày 23/12/2026</small><strong>Áp vào báo cáo của bạn</strong>
+        <ol>
+          <li><a href="#b-chuong-trinh">Chương trình làm gì</a></li>
+          <li><a href="#b-kernel">Bảng kernel</a></li>
+          <li><a href="#b-api">Bảng CUDA API</a></li>
+          <li><a href="#b-range">Từng range NVTX</a></li>
+          <li><a href="#b-timeline">Timeline</a></li>
+          <li><a href="#b-ket-luan">7 kết luận và việc tiếp theo</a></li>
+          <li><a href="#kiem-tra">Tự kiểm tra</a></li>
+        </ol>
       </div>
     </div>
   </div>
 </header>
 
 <nav class="toc" aria-label="Mục lục"><div class="row">
-  <a href="#nsys-lam-gi">nsys làm gì</a><a href="#buoc-1">1 · Chạy</a><a href="#buoc-2">2 · Đọc bảng</a><a href="#buoc-3">3 · Xem timeline</a><a href="#nvtx">Đặt tên (NVTX)</a><a href="#loi">Lỗi hay gặp</a><a href="#tiep">Tiếp theo</a><a href="#lenh">Bảng lệnh</a>
+  <span class="tg" aria-hidden="true">A</span><a href="#a-mo-hinh">Mô hình</a><a href="#a-lenh">Lệnh</a><a href="#a-cot">Cột</a><a href="#a-ham">5 hàm</a><a href="#a-ten">Tên kernel</a><a href="#a-quy-tac">Quy tắc</a><a href="#a-quy-trinh">Quy trình</a>
+  <span class="tg" aria-hidden="true">B</span><a href="#b-chuong-trinh">Chương trình</a><a href="#b-kernel">Kernel</a><a href="#b-api">CUDA API</a><a href="#b-range">Range</a><a href="#b-timeline">Timeline</a><a href="#b-ket-luan">Kết luận</a><a href="#kiem-tra">Kiểm tra</a>
 </div></nav>
 
 <main>
 
-<section id="nsys-lam-gi" class="band"><div class="wrap col">
-  <h2>nsys làm gì?</h2>
-  <p>nsys chạy chương trình của bạn như bình thường. Trong lúc chương trình chạy, nsys ghi lại việc của CPU và GPU, kèm thời điểm bắt đầu và độ dài của từng việc:</p>
-  <ul>
-    <li><span class="term">Lời gọi CUDA API</span>: các hàm CUDA mà CPU gọi. Ví dụ: <code>cudaLaunchKernel</code> gửi một kernel cho GPU, <code>cudaMemcpy</code> chép dữ liệu.</li>
-    <li><span class="term">Việc trên GPU</span>: kernel (hàm chạy trên GPU) và các lần copy bộ nhớ.</li>
-    <li><span class="term">Range NVTX</span>: đoạn code mà bạn đặt tên (xem mục <a href="#nvtx">NVTX</a>).</li>
-  </ul>
-  <p>Khi chương trình kết thúc, nsys lưu mọi thứ vào một file báo cáo (report) có đuôi <code>.nsys-rep</code>. Bạn đọc file này bằng <code>nsys stats</code> (bảng số) hoặc <code>nsys-ui</code> (timeline: biểu đồ theo thời gian).</p>
+<!-- ============================ PART A ============================ -->
 
+<section id="a-mo-hinh" class="band"><div class="wrap col">
+  <h2><span class="num">A1</span>Mô hình: CPU gửi việc, GPU làm sau</h2>
+  <div class="chain wide" role="img" aria-label="Một dòng gemm.naive làm CPU gọi 2 hàm CUDA trong 26 micro giây. GPU làm 2 việc tương ứng trong 11.16 mili giây.">
+    <div class="stage"><small>Code Python</small><code>gemm.naive(A, B, C, 0.5, -0.1)</code><span class="where">Một dòng code.</span></div>
+    <div class="carr" aria-hidden="true"></div>
+    <div class="stage"><small>CPU gọi hàm CUDA</small>
+      <div class="job"><code>cudaMemcpyAsync</code><span>17.7 µs</span></div>
+      <div class="job"><code>cudaLaunchKernel</code><span>7.8 µs</span></div>
+      <span class="where">Các bảng <code>cuda_api_*</code> đo cột này.</span></div>
+    <div class="carr" aria-hidden="true"></div>
+    <div class="stage"><small>GPU làm việc</small>
+      <div class="job gpu"><code>memcpy Device-to-Device</code><span>4.8 µs</span></div>
+      <div class="job gpu"><code>naive_gemm</code><span>11.16 ms</span></div>
+      <span class="where">Các bảng <code>cuda_gpu_*</code> đo cột này.</span></div>
+  </div>
+  <p>CPU không tự chạy kernel. CPU gọi một hàm CUDA để gửi việc vào hàng đợi của GPU, rồi chạy ngay dòng code tiếp theo. GPU lấy việc ra khỏi hàng đợi và làm sau. Hai từ bạn gặp ở mọi nơi:</p>
+  <ul>
+    <li><b>launch</b>: CPU gửi một kernel vào hàng đợi. Một lần launch dài vài µs.</li>
+    <li><b>sync</b>: CPU đứng chờ GPU làm xong. CPU chỉ sync khi code cần kết quả: <code>torch.cuda.synchronize()</code>, <code>.item()</code>, <code>.cpu()</code>, <code>print(tensor)</code>.</li>
+  </ul>
+  <p>Trong hình (số của một lần gọi trong báo cáo của bạn), CPU mất 26 µs để gửi 2 việc. GPU mất 11.16 ms để làm 2 việc đó. Vì vậy nsys đo 3 loại thời gian, và mỗi loại nằm ở một nhóm bảng:</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Loại thời gian</th><th>Đo trên</th><th>Nhóm bảng</th></tr></thead>
+    <tbody>
+      <tr><td>CPU ở trong một hàm CUDA</td><td>CPU</td><td><code>cuda_api_*</code></td></tr>
+      <tr><td>GPU làm một việc: kernel, copy, memset</td><td>GPU</td><td><code>cuda_gpu_*</code></td></tr>
+      <tr><td>Một đoạn code mà bạn đặt tên (range NVTX)</td><td>CPU, hoặc GPU</td><td><code>nvtx_*</code></td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section id="a-lenh" class="band"><div class="wrap col">
+  <h2><span class="num">A2</span>Các lệnh của nsys</h2>
+  <div class="scroll wide"><table class="stack nw2">
+    <thead><tr><th>Việc</th><th>Lệnh</th><th>Kết quả</th></tr></thead>
+    <tbody>
+      <tr><td>Chạy chương trình và ghi lại</td><td><code>script/nsys.sh gemm python benchmarks/profile_gemm.py</code></td><td>File <code>reports/gemm.nsys-rep</code>. Script gọi <code>nsys profile --force-overwrite=true -o reports/gemm</code>.</td></tr>
+      <tr><td>Tính bảng số</td><td><code>nsys stats -r &lt;report&gt; reports/gemm.nsys-rep</code></td><td>Một bảng cho mỗi report. Phần lớn trang này nói về lệnh này.</td></tr>
+      <tr><td>Xem timeline</td><td><code>nsys-ui reports/gemm.nsys-rep</code></td><td>Mọi sự kiện trên trục thời gian.</td></tr>
+      <tr><td>Để nsys tự tìm vấn đề</td><td><code>nsys analyze -r cuda_api_sync,gpu_time_util reports/gemm.nsys-rep</code></td><td>Danh sách từng lần CPU chờ GPU, và các đoạn GPU bận dưới 50 %.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Tên report đọc như thế nào</h3>
+  <p>Mỗi tên sau <code>-r</code> là một <b>report</b>: một bảng mà nsys tính từ báo cáo. Tên report có 4 phần:</p>
+  <div class="out big"><pre><code>cuda_gpu_kern_sum
+ │    │    │   └─ sum   = gom: một dòng cho mỗi tên        trace = một dòng cho mỗi sự kiện
+ │    │    └───── kern  = kernel                           mem   = copy và memset
+ │    └────────── gpu   = đo trên GPU                      api   = đo trên CPU
+ └─────────────── cuda  = sự kiện CUDA                     nvtx  = range mà bạn đặt tên</code></pre></div>
+
+  <h3>Các report hay dùng</h3>
+  <div class="scroll wide"><table class="stack nw2">
+    <thead><tr><th>Câu hỏi</th><th>Report</th><th>Mỗi dòng là</th></tr></thead>
+    <tbody>
+      <tr><td>Kernel nào dùng nhiều thời gian GPU nhất?</td><td><code>cuda_gpu_kern_sum</code></td><td>một kernel</td></tr>
+      <tr><td>Như trên, tách theo kích thước grid và block</td><td><code>cuda_gpu_kern_gb_sum</code></td><td>một kernel với một cặp grid, block</td></tr>
+      <tr><td>Kernel, copy và memset trong cùng một bảng</td><td><code>cuda_gpu_sum</code></td><td>một kernel, hoặc một loại copy</td></tr>
+      <tr><td>Copy và memset mất bao lâu? Bao nhiêu MB?</td><td><code>cuda_gpu_mem_time_sum</code><br><code>cuda_gpu_mem_size_sum</code></td><td>một loại copy hoặc memset</td></tr>
+      <tr><td>CPU ở trong hàm CUDA nào lâu nhất?</td><td><code>cuda_api_sum</code></td><td>một hàm CUDA</td></tr>
+      <tr><td>Kernel nằm trong hàng đợi bao lâu trước khi chạy?</td><td><code>cuda_kern_exec_sum</code></td><td>một kernel: thời gian launch, chờ, chạy</td></tr>
+      <tr><td>Mỗi range của tôi dài bao lâu trên CPU?</td><td><code>nvtx_sum</code></td><td>một range</td></tr>
+      <tr><td>Mỗi range của tôi dài bao lâu trên GPU?</td><td><code>nvtx_gpu_proj_sum</code></td><td>một range</td></tr>
+      <tr><td>Range nào chạy kernel nào?</td><td><code>nvtx_kern_sum</code></td><td>một cặp range, kernel</td></tr>
+      <tr><td>Từng việc GPU theo thứ tự thời gian</td><td><code>cuda_gpu_trace</code></td><td>một lần chạy kernel, hoặc một lần copy</td></tr>
+      <tr><td>Từng lời gọi CUDA theo thứ tự thời gian</td><td><code>cuda_api_trace</code></td><td>một lời gọi</td></tr>
+      <tr><td>Từng range theo thứ tự thời gian</td><td><code>nvtx_pushpop_trace</code></td><td>một lần vào range</td></tr>
+    </tbody>
+  </table></div>
+  <p>Dùng report <code>_sum</code> trước. Chỉ dùng report <code>_trace</code> khi bạn cần tìm một sự kiện cụ thể, ví dụ lần chạy có <code>Max</code>. Bạn bỏ qua được <code>osrt_sum</code> (lời gọi hệ điều hành) và các report <code>dx*</code>, <code>vulkan*</code>, <code>opengl*</code>, <code>mpi*</code>, <code>openmp*</code>, <code>um_*</code>: chương trình của bạn không dùng các thứ đó. Lệnh <code>nsys stats --help-reports</code> in toàn bộ danh sách.</p>
+
+  <h3>Tham số sau tên report</h3>
+  <p>Các report có tên kernel nhận thêm tham số, nối bằng dấu <code>:</code>. Ví dụ: <code>cuda_gpu_kern_sum:nvtx-name:base</code>.</p>
+  <div class="scroll"><table class="stack nw1">
+    <thead><tr><th>Tham số</th><th>Tác dụng</th><th>Cột <code>Name</code> in ra</th></tr></thead>
+    <tbody>
+      <tr><td>không có</td><td>Tên đầy đủ, có kiểu tham số</td><td><code>naive_gemm(int, int, int, float, const float *, …)</code></td></tr>
+      <tr><td><code>:base</code></td><td>Tên ngắn</td><td><code>naive_gemm</code></td></tr>
+      <tr><td><code>:mangled</code></td><td>Tên symbol trong file <code>.so</code></td><td><code>_Z10naive_gemmiiifPKfS0_fPf</code></td></tr>
+      <tr><td><code>:nvtx-name</code></td><td>Thêm tên range NVTX trước tên kernel</td><td><code>naive/naive_gemm</code>, <code>cublas/Kernel2</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Tùy chọn của nsys stats</h3>
+  <div class="scroll"><table class="stack nw1">
+    <thead><tr><th>Tùy chọn</th><th>Tác dụng</th></tr></thead>
+    <tbody>
+      <tr><td><code>--timeunit msec</code></td><td>In thời gian bằng ms. Bạn không phải đổi từ ns.</td></tr>
+      <tr><td><code>--filter-nvtx measure</code></td><td>Chỉ tính các sự kiện trong range <code>measure</code>. Warm-up và import biến mất khỏi bảng.</td></tr>
+      <tr><td><code>--force-export=true</code></td><td>Tạo lại file <code>.sqlite</code> từ file <code>.nsys-rep</code>. Cần sau mỗi lần bạn profile lại cùng tên.</td></tr>
+      <tr><td><code>-f csv -o reports/gemm</code></td><td>Ghi mỗi bảng ra một file <code>.csv</code>. Tên file bắt đầu bằng <code>reports/gemm_</code>, rồi tới tên report.</td></tr>
+      <tr><td><code>-q</code></td><td>Chỉ in bảng và lỗi.</td></tr>
+      <tr><td><code>--help-reports &lt;tên&gt;</code></td><td>In mô tả và nghĩa từng cột của một report.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Ba lệnh đủ cho việc hằng ngày</h3>
+  <p>1. Xem tổng quan, với tên range và đơn vị ms:</p>
+  <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>nsys stats --force-export=true --timeunit msec -r cuda_gpu_kern_sum:nvtx-name:base,cuda_api_sum reports/gemm.nsys-rep</code></pre></div>
+  <p>2. Chỉ xem đoạn đo:</p>
+  <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>nsys stats --timeunit msec --filter-nvtx measure -r cuda_gpu_kern_sum:base,cuda_api_sum reports/gemm.nsys-rep</code></pre></div>
+  <p>3. Xem thời gian CPU và GPU của mỗi range:</p>
+  <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>nsys stats --timeunit msec -r nvtx_sum,nvtx_gpu_proj_sum reports/gemm.nsys-rep</code></pre></div>
+</div></section>
+
+<section id="a-cot" class="band"><div class="wrap col">
+  <h2><span class="num">A3</span>Các cột của một bảng</h2>
+  <p>Mọi report <code>_sum</code> có cùng bộ cột. Học một lần, đọc được mọi bảng. Cột ví dụ lấy dòng <code>naive_gemm</code> của báo cáo của bạn.</p>
+  <div class="scroll wide"><table class="stack nw1">
+    <thead><tr><th>Cột</th><th>Nghĩa</th><th class="num">Ví dụ: số trong bảng</th><th class="num">Đổi đơn vị</th></tr></thead>
+    <tbody>
+      <tr><td><code>Time (%)</code></td><td>Phần của dòng này trong tổng của <b>bảng này</b>.</td><td class="num">99.2</td><td class="num">99.2 %</td></tr>
+      <tr><td><code>Total Time</code></td><td>Tổng thời gian của mọi lần.</td><td class="num">122,738,353</td><td class="num">122.7 ms</td></tr>
+      <tr><td><code>Instances</code>, <code>Num Calls</code>, <code>Count</code></td><td>Số lần: kernel chạy, hàm được gọi, hoặc copy xảy ra.</td><td class="num">11</td><td class="num">11 lần</td></tr>
+      <tr><td><code>Avg</code></td><td>Trung bình: <code>Total Time</code> chia cho số lần.</td><td class="num">11,158,032.1</td><td class="num">11.158 ms</td></tr>
+      <tr><td><code>Med</code></td><td>Trung vị: một nửa số lần ngắn hơn số này.</td><td class="num">11,158,125.0</td><td class="num">11.158 ms</td></tr>
+      <tr><td><code>Min</code>, <code>Max</code></td><td>Lần ngắn nhất và lần dài nhất.</td><td class="num">11,156,398<br>11,159,021</td><td class="num">11.156 ms<br>11.159 ms</td></tr>
+      <tr><td><code>StdDev</code></td><td>Độ lệch chuẩn: các lần khác nhau nhiều hay ít. So nó với <code>Avg</code>.</td><td class="num">745.6</td><td class="num">0.0007 ms</td></tr>
+      <tr><td><code>Name</code>, <code>Operation</code>, <code>Range</code></td><td>Tên kernel, tên hàm CUDA, loại copy, hoặc tên range.</td><td class="num"></td><td class="num"><code>naive_gemm</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Đơn vị</h3>
+  <p>nsys in thời gian bằng ns (nano giây) nếu bạn không thêm <code>--timeunit msec</code>.</p>
   <div class="scroll"><table>
-    <thead><tr><th>Câu hỏi</th><th>Công cụ</th></tr></thead>
+    <thead><tr><th>Đơn vị</th><th>Cách đổi nhanh</th><th>Ví dụ</th></tr></thead>
     <tbody>
-      <tr><td>Chương trình mất thời gian ở đâu: CPU hay GPU?</td><td>nsys</td></tr>
-      <tr><td>Kernel nào chiếm nhiều thời gian GPU nhất?</td><td>nsys</td></tr>
-      <tr><td>GPU có lúc nào rảnh không? CPU có phải chờ GPU không?</td><td>nsys</td></tr>
-      <tr><td>Vì sao một kernel chậm: bộ nhớ, cache, số thread?</td><td style="white-space:nowrap">ncu<br><code>script/ncu.sh</code></td></tr>
+      <tr><td>1 ms = 1,000,000 ns</td><td>Bỏ 6 chữ số cuối</td><td><code>11,158,125</code> ns → 11.2 ms</td></tr>
+      <tr><td>1 µs = 1,000 ns</td><td>Bỏ 3 chữ số cuối</td><td><code>3,667</code> ns → 3.7 µs</td></tr>
     </tbody>
   </table></div>
-  <p>Thứ tự làm việc: dùng nsys để tìm kernel chậm, rồi dùng ncu để tìm lý do.</p>
-
-  <h3>Một ý cần nắm trước: CPU gửi việc, GPU làm sau</h3>
-  <figure class="async" aria-label="CPU gửi 3 kernel trong vài micro giây rồi chờ; GPU chạy 3 kernel lần lượt">
-    <div class="arow tags"><span class="alab"></span><div class="atrack"><span class="tag" style="left:0">launch × 3</span></div></div>
-    <div class="arow"><span class="alab">CPU</span><div class="atrack">
-      <i class="b-call" style="left:1%;width:1.4%"></i><i class="b-call" style="left:4%;width:1.4%"></i><i class="b-call" style="left:7%;width:1.4%"></i>
-      <i class="b-sync" style="left:11%;width:88%">sync: chờ GPU</i>
-    </div></div>
-    <div class="arow"><span class="alab">GPU</span><div class="atrack">
-      <i class="b-kern" style="left:2%;width:32%">kernel 1</i><i class="b-kern" style="left:34.5%;width:32%">kernel 2</i><i class="b-kern" style="left:67%;width:32%">kernel 3</i>
-    </div></div>
-    <figcaption>Hình minh họa, không theo tỉ lệ. Ô trắng nhỏ: CPU gửi một kernel. Ô xanh: GPU chạy kernel đó. Ô hồng: CPU chờ GPU.</figcaption>
-  </figure>
-  <p>Khi Python chạy <code>gemm.naive(A, B, C, 0.5, -0.1)</code>, CPU không đợi kernel chạy xong. CPU chỉ gửi kernel vào hàng đợi của GPU. Việc gửi này gọi là <span class="term">launch</span>. Trên máy này, một lần launch mất khoảng 3.7 µs. Sau đó CPU chạy ngay dòng code tiếp theo. GPU lấy kernel ra khỏi hàng đợi và chạy nó trong khoảng 12.9 ms.</p>
-  <p>CPU chỉ đợi GPU khi code cần kết quả, ví dụ <code>torch.cuda.synchronize()</code>, <code>.item()</code>, <code>.cpu()</code> hoặc <code>print(tensor)</code>. Việc đợi này gọi là <span class="term">sync</span> (đồng bộ). Trên timeline, một lần launch là một ô rất ngắn trên dòng CPU. Kernel là một ô dài trên dòng GPU.</p>
+  <p>Một kernel nặng dài cỡ ms. Một lần launch dài cỡ µs. Một lần launch dài cỡ ms là dấu hiệu cần xem.</p>
 </div></section>
 
-<section id="buoc-1" class="band"><div class="wrap col">
-  <h2><span class="num">1</span>Chạy chương trình dưới nsys</h2>
+<section id="a-ham" class="band"><div class="wrap col">
+  <h2><span class="num">A4</span>5 hàm CUDA hay xuất hiện</h2>
+  <p>Bảng <code>cuda_api_sum</code> thường có hơn 20 dòng. Bạn chỉ cần nhớ 5 hàm này, vì chúng có mặt trong mọi báo cáo của một chương trình PyTorch. Hàm có tên <code>cuda…</code> thuộc CUDA runtime. Hàm có tên <code>cu…</code> thuộc driver, ở tầng dưới.</p>
+  <div class="scroll wide"><table class="stack nw1">
+    <thead><tr><th>Hàm</th><th>CPU làm gì</th><th>Trong PyTorch, thường đến từ</th><th>Bình thường</th><th>Cần xem khi</th></tr></thead>
+    <tbody>
+      <tr><td><code>cudaLaunchKernel</code><br><code>cuLaunchKernel</code></td><td>Gửi một kernel vào hàng đợi của GPU (launch).</td><td>Mọi phép toán trên tensor CUDA.</td><td>Vài µs mỗi lần.</td><td>Một lần dài cỡ ms: đó là lần đầu của kernel đó. Hoặc <code>Num Calls</code> rất lớn với các kernel rất ngắn.</td></tr>
+      <tr><td><code>cudaMemcpyAsync</code></td><td>Gửi một lệnh copy.</td><td><code>.clone()</code>, và copy giữa CPU và GPU: <code>.to("cuda")</code>, <code>.cpu()</code>, <code>.item()</code>.</td><td>Vài µs mỗi lần.</td><td>Bảng <code>cuda_gpu_mem_size_sum</code> có copy lớn giữa CPU và GPU, lặp lại trong vòng lặp.</td></tr>
+      <tr><td><code>cudaMemsetAsync</code></td><td>Gửi một lệnh ghi cùng một giá trị vào một vùng nhớ.</td><td>Một số op của PyTorch và của thư viện. Trong báo cáo của bạn: <code>.sum()</code> và <code>torch.addmm</code>.</td><td>Vài µs mỗi lần.</td><td>Hiếm khi là vấn đề.</td></tr>
+      <tr><td><code>cudaStreamSynchronize</code><br><code>cudaDeviceSynchronize</code></td><td>Đứng chờ GPU làm xong việc (sync).</td><td><code>.item()</code>, <code>.cpu()</code>, <code>print(tensor)</code>.<br><code>torch.cuda.synchronize()</code>.</td><td>Dài bằng lượng việc GPU còn lại. Một lần chờ ở cuối đoạn đo.</td><td><code>Num Calls</code> bằng số vòng lặp: có sync ẩn trong vòng lặp.</td></tr>
+      <tr><td><code>cuLibraryLoadData</code></td><td>Nạp code kernel của một thư viện vào GPU.</td><td>Lần đầu bạn gọi một op.</td><td>Từ 0.1 ms tới vài chục ms, một lần cho mỗi thư viện.</td><td>Nó nằm trong đoạn bạn đo.</td></tr>
+    </tbody>
+  </table></div>
 
-  <div class="note">
-    <p><b>Trước khi profile, chạy chương trình một lần mà không có nsys:</b> <code>python benchmarks/profile_gemm.py</code>.</p>
-    <p>Lý do: <code>torch_ext/gemm/_ops.py</code> build lại extension lúc import khi source hoặc lệnh build thay đổi. Lệnh build phụ thuộc vào shell: <code>conda activate cxx</code> đặt biến <code>CC</code>, và torch thêm <code>-ccbin $CC</code> vào lệnh nvcc. Vì vậy, một shell chưa activate cũng làm extension build lại. Nếu việc build xảy ra trong lúc profile, nsys ghi cả nvcc. Trên máy này, một lần profile như vậy dài 31.1 s, và GPU chỉ làm việc trong 0.2 s cuối.</p>
-    <p>Profile bản release (mặc định). Không đặt <code>SUPERCUDA_BUILD=debug</code>: bản debug (<code>-G</code>) tắt tối ưu của nvcc, nên số đo sai.</p>
-  </div>
-
-  <div class="cmd"><div class="bar"><span>Terminal, ở gốc repo</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>conda activate cxx
-script/nsys.sh gemm python benchmarks/profile_gemm.py</code></pre></div>
-
-  <div class="anat">
-    <div class="line"><span class="k1">script/nsys.sh</span> <span class="k2">gemm</span> <span class="k3">python benchmarks/profile_gemm.py</span></div>
-    <ol>
-      <li><i class="i1">1</i><span><code>script/nsys.sh</code>: script của repo. Script gọi <code>nsys profile --force-overwrite=true -o reports/gemm</code>, rồi thêm lệnh của bạn vào sau.</span></li>
-      <li><i class="i2">2</i><span><code>gemm</code>: tên báo cáo. File ra là <code>reports/gemm.nsys-rep</code>. Nếu bạn chạy lại cùng tên, nsys ghi đè file cũ.</span></li>
-      <li><i class="i3">3</i><span><code>python benchmarks/profile_gemm.py</code>: lệnh bạn vẫn dùng để chạy chương trình. Giữ nguyên lệnh này.</span></li>
-    </ol>
-  </div>
-
-  <p>Terminal in ra như sau (lần chạy tạo file <code>reports/gemm.nsys-rep</code> mà trang này dùng):</p>
-  <div class="out"><div class="lbl">Output thật</div><pre><code><span class="hi">WARNING: The version of the system or its configuration does not allow enabling CPU profiling:
-- CPU IP/backtrace sampling will be disabled.
-- CPU context switch tracing will be disabled.
-Try the 'nsys status --environment' command to learn more.</span>
-
-done -19046.07421875
-Collecting data...
-Generating '/tmp/nsys-tz/nsys-report-e382.qdstrm'
-Generated:
-	/home/tz/Documents/programming/SuperCuda/reports/gemm.nsys-rep</code></pre></div>
-  <ul>
-    <li><b>WARNING</b>: máy này không cho nsys lấy mẫu CPU (<code>kernel.perf_event_paranoid = 4</code>). Bạn bỏ qua được: nsys vẫn ghi đủ CUDA API, kernel và NVTX. Cách bật nằm ở mục <a href="#loi">Lỗi hay gặp</a>.</li>
-    <li><b>done …</b>: output của chương trình. Chương trình chạy như bình thường.</li>
-    <li><b>Generated</b>: đường dẫn của file báo cáo. File này đã có trong repo của bạn (<code>reports/</code> nằm trong <code>.gitignore</code>), nên bạn mở được ngay ở bước 3.</li>
-  </ul>
-
-  <h3>Profile chương trình khác</h3>
-  <p>Dùng cùng mẫu lệnh: <code>script/nsys.sh &lt;tên báo cáo&gt; &lt;lệnh chạy chương trình&gt;</code>. Tôi đã thử 3 cách này trên máy này.</p>
+  <h3>Các hàm còn lại</h3>
   <div class="scroll"><table class="stack">
-    <thead><tr><th>Chương trình</th><th>Lệnh</th></tr></thead>
+    <thead><tr><th>Nhóm</th><th>Hàm</th><th>Cách xử lý</th></tr></thead>
     <tbody>
-      <tr><td>Script Python</td><td><code>script/nsys.sh gemm python benchmarks/profile_gemm.py</code></td></tr>
-      <tr><td>pytest</td><td><code>script/nsys.sh test_gemm python -m pytest tests/test_gemm.py -q</code></td></tr>
-      <tr><td>C++ trong <code>csrc/</code></td><td><code>NVCC_FLAGS="-O3 -lineinfo" script/compile_n_run.sh csrc/gemm</code>, rồi <code>script/nsys.sh gemm_cpp csrc/bin/gemm.out</code></td></tr>
+      <tr><td>Đi kèm việc nạp code</td><td><code>cuLibraryGetKernel</code>, <code>cuKernelGetFunction</code></td><td>Tính chung với <code>cuLibraryLoadData</code>.</td></tr>
+      <tr><td>Bộ nhớ</td><td><code>cudaMalloc</code>, <code>cudaFree</code>, <code>cudaHostAlloc</code></td><td>Xem khi <code>Num Calls</code> lớn. PyTorch giữ bộ nhớ đã cấp phát để dùng lại, nên số lần thường nhỏ.</td></tr>
+      <tr><td>Khởi tạo, hỏi thông tin</td><td><code>cuInit</code>, <code>cuGetProcAddress_v2</code>, <code>cudaGetDriverEntryPointByVersion</code>, <code>cuStreamGetGreenCtx</code>, <code>cudaEventCreateWithFlags</code>, <code>cudaStreamIsCapturing</code>, <code>cuKernelGetName</code>, <code>cuLogs…</code>, <code>cudaGetDeviceProperties</code></td><td>Bỏ qua. CUDA runtime và driver tự gọi chúng.</td></tr>
     </tbody>
   </table></div>
 </div></section>
 
-<section id="buoc-2" class="band"><div class="wrap col">
-  <h2><span class="num">2</span>Đọc bảng số bằng nsys stats</h2>
-  <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>nsys stats --force-export=true -r cuda_gpu_kern_sum:base,cuda_api_sum reports/gemm.nsys-rep</code></pre></div>
-  <ul>
-    <li><code>-r cuda_gpu_kern_sum:base,cuda_api_sum</code> chọn 2 bảng để in. <code>:base</code> in tên ngắn của kernel, không có kiểu tham số. Nếu thiếu <code>-r</code>, nsys in 6 bảng và nhiều dòng SKIPPED.</li>
-    <li><code>--force-export=true</code>: <code>nsys stats</code> chuyển file <code>.nsys-rep</code> thành file <code>.sqlite</code>, rồi đọc file <code>.sqlite</code>. Tùy chọn này bắt nsys tạo lại file <code>.sqlite</code> mỗi lần. Nếu thiếu nó, lần sau bạn profile lại cùng tên, <code>nsys stats</code> báo lỗi và không in bảng.</li>
-  </ul>
+<section id="a-ten" class="band"><div class="wrap col">
+  <h2><span class="num">A5</span>Tên kernel đến từ đâu, và nối với code thế nào</h2>
+  <p>Cột <code>Name</code> của bảng kernel là tên hàm C++ của kernel. Nó không phải là tên op Python (<code>gemm.naive</code>), và không phải là tên hàm launcher (<code>launch_naive_gemm</code>).</p>
+  <div class="out big"><pre><code>csrc/gemm/naive.cu:16   __global__ void naive_gemm(...)        tên có nguồn gốc ở đây
+        │  nvcc biên dịch
+        ▼
+symbol trong file .so   _Z10naive_gemmiiifPKfS0_fPf            :mangled
+        │  nsys đổi lại tên
+        ▼
+tên đầy đủ              naive_gemm(int, int, int, float, const float *, const float *, float, float *)
+        │  :base bỏ danh sách kiểu tham số
+        ▼
+cột Name                naive_gemm</code></pre></div>
 
-  <h3>Bảng 1: kernel nào chiếm nhiều thời gian GPU nhất</h3>
-  <div class="out wide"><div class="lbl">cuda_gpu_kern_sum (output thật)</div><pre><code> Time (%)  Total Time (ns)  Instances    Avg (ns)      Med (ns)     Min (ns)    Max (ns)   StdDev (ns)                     Name
+  <h3>3 cách nối một kernel với dòng code</h3>
+  <p>Bạn không cần học thuộc hàm nào gọi kernel nào. Báo cáo chứa sẵn các mối nối.</p>
+  <div class="scroll wide"><table class="stack">
+    <thead><tr><th>Cách</th><th>Lệnh</th><th>Bạn thấy</th></tr></thead>
+    <tbody>
+      <tr><td><b>Range NVTX.</b> Bọc dòng code trong <code>with torch.cuda.nvtx.range("naive"):</code>. Đây là cách chắc chắn nhất.</td><td><code>-r cuda_gpu_kern_sum:nvtx-name:base</code>, hoặc <code>-r nvtx_kern_sum:base</code></td><td><code>naive/naive_gemm</code>: kernel <code>naive_gemm</code> chạy trong range <code>naive</code>.</td></tr>
+      <tr><td><b>CorrId.</b> Mỗi lời gọi CUDA có một số <code>CorrId</code>. Việc GPU mà nó tạo ra mang cùng số đó.</td><td><code>-r cuda_api_trace,cuda_gpu_trace:base</code></td><td>CorrId 264: <code>cudaLaunchKernel</code> ở bảng CPU, <code>naive_gemm</code> ở bảng GPU.</td></tr>
+      <tr><td><b>Tên đầy đủ.</b> Bỏ <code>:base</code>. Tên đầy đủ của kernel thư viện thường chứa tên phép toán.</td><td><code>-r cuda_gpu_kern_sum</code></td><td><code>cutlass::Kernel2&lt;cutlass_80_simt_sgemm_…&gt;</code>: một kernel <code>sgemm</code>. <code>reduce_kernel&lt;… sum_functor …&gt;</code>: phép <code>sum</code>.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Trong nsys-ui, bạn bấm vào một kernel và nó tô sáng lời gọi launch của kernel đó. Đó cũng là mối nối <code>CorrId</code>.</p>
+</div></section>
+
+<section id="a-quy-tac" class="band"><div class="wrap col">
+  <h2><span class="num">A6</span>8 quy tắc đọc</h2>
+  <ol class="rules wide">
+    <li><div><b><code>Time (%)</code> là % của bảng đó, không phải của chương trình.</b>Một kernel chiếm 99 % của bảng kernel có thể chỉ là 5 % thời gian của chương trình. <a class="see" href="#b-kernel">Áp dụng ở B2</a></div></li>
+    <li><div><b>Không cộng bảng CPU với bảng GPU.</b>Khi CPU chờ trong một hàm sync, GPU đang chạy kernel. Cùng một khoảng thời gian có mặt ở cả 2 bảng. <a class="see" href="#b-chuong-trinh">Áp dụng ở B1</a></div></li>
+    <li><div><b>So cột <code>Instances</code> với code trước mọi thứ khác.</b>Nếu số lần không khớp, bạn chưa hiểu chương trình chạy gì. Tìm lý do trước khi đọc tiếp. <a class="see" href="#b-kernel">Áp dụng ở B2</a></div></li>
+    <li><div><b>Dùng <code>Med</code> để nói một lần mất bao lâu. Khi <code>Max</code> lớn hơn <code>Med</code> hàng trăm lần, tìm lần đó.</b><code>Avg</code> bị vài lần rất dài kéo lên. Lần rất dài thường là một lần chờ, hoặc chi phí của lần dùng đầu. <a class="see" href="#b-api">Áp dụng ở B3</a></div></li>
+    <li><div><b>Hàm chờ dài nghĩa là GPU bận, không phải hàm chậm.</b>Một hàm sync chỉ trả về khi GPU xong việc. Muốn giảm thời gian chờ, hãy làm kernel nhanh hơn. <a class="see" href="#b-api">Áp dụng ở B3</a></div></li>
+    <li><div><b><code>Num Calls</code> của hàm chờ bằng số vòng lặp: có sync ẩn.</b>Tìm <code>.item()</code>, <code>.cpu()</code> hoặc <code>print(tensor)</code> trong vòng lặp. <a class="see" href="#b-api">Áp dụng ở B3</a></div></li>
+    <li><div><b>Lần dùng đầu luôn chậm. Đo sau warm-up.</b>CUDA nạp code của kernel ở lần dùng đầu. Gọi mọi op một lần trước đoạn đo, và lọc bảng bằng <code>--filter-nvtx</code>. <a class="see" href="#b-api">Áp dụng ở B3</a> và <a class="see" href="#b-range">B4</a></div></li>
+    <li><div><b>Một range NVTX có 2 thời gian: CPU và GPU.</b><code>nvtx_sum</code> đo CPU ở trong range. <code>nvtx_gpu_proj_sum</code> đo trên GPU, từ việc đầu tới việc cuối của range: đó là một khoảng, không phải thời gian GPU bận. <a class="see" href="#b-range">Áp dụng ở B4</a></div></li>
+  </ol>
+</div></section>
+
+<section id="a-quy-trinh" class="band"><div class="wrap col">
+  <h2><span class="num">A7</span>Quy trình đọc một báo cáo</h2>
+  <ol class="steps">
+    <li><span>Đọc code. Đếm số lần code gọi mỗi op, trong mỗi range.</span></li>
+    <li><span>In bảng kernel và bảng CUDA API (lệnh 1 ở <a href="#a-lenh">A2</a>).</span></li>
+    <li><span>So cột <code>Instances</code> của bảng kernel với số lần bạn đã đếm.</span></li>
+    <li><span>Ghi lại kernel ở dòng đầu: tên, <code>Time (%)</code> và <code>Med</code>.</span></li>
+    <li><span>Trong bảng CUDA API, cộng <code>Total Time</code> của các hàm <code>…Synchronize</code>.</span></li>
+    <li><span>So <code>Num Calls</code> của các hàm <code>…Synchronize</code> với số vòng lặp trong code.</span></li>
+    <li><span>Tìm các dòng có <code>Max</code> lớn hơn <code>Med</code> hàng trăm lần.</span></li>
+    <li><span>In lại 2 bảng với <code>--filter-nvtx &lt;tên đoạn đo&gt;</code>. In 2 bảng NVTX.</span></li>
+    <li><span>Mở nsys-ui. Tìm khoảng trống trên dòng GPU và các ô chờ trong vòng lặp.</span></li>
+  </ol>
+
+  <h3>Bạn thấy gì, thì làm gì</h3>
+  <div class="scroll wide"><table class="stack">
+    <thead><tr><th>Bạn thấy</th><th>Nghĩa</th><th>Việc tiếp theo</th></tr></thead>
+    <tbody>
+      <tr><td>Một kernel chiếm phần lớn bảng kernel. Dòng GPU kín trong đoạn đo.</td><td>Kernel là chỗ chậm.</td><td>Dùng ncu để tìm lý do.</td></tr>
+      <tr><td><code>cuLibraryLoadData</code>, hoặc một lần launch dài cỡ ms, nằm trong đoạn đo.</td><td>Đoạn đo chứa chi phí của lần dùng đầu.</td><td>Gọi mọi op một lần trong warm-up.</td></tr>
+      <tr><td><code>Num Calls</code> của <code>cudaStreamSynchronize</code> bằng số vòng lặp.</td><td>Có sync ẩn trong vòng lặp.</td><td>Giữ kết quả trên GPU. Đọc một lần sau vòng lặp.</td></tr>
+      <tr><td>Dòng GPU có khoảng trống trong đoạn đo, và CPU không ở trong hàm CUDA nào.</td><td>CPU là chỗ chậm: code Python, đọc dữ liệu.</td><td>Thêm range NVTX quanh đoạn code của CPU để biết đoạn nào dài.</td></tr>
+      <tr><td>Bảng <code>cuda_gpu_mem_size_sum</code> có copy lớn giữa CPU và GPU.</td><td>Việc copy là chỗ chậm.</td><td>Giữ dữ liệu trên GPU giữa các bước.</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<!-- ============================ PART B ============================ -->
+
+<section id="b-chuong-trinh" class="band sea"><div class="wrap">
+  <p class="eyebrow">Phần B</p>
+  <p class="ptitle">Áp vào báo cáo của bạn</p>
+  <p class="lede">Từ đây, mọi con số là của <code>reports/gemm.nsys-rep</code>, ghi ngày 23/12/2026. Mỗi mục đi theo một bước của quy trình ở A7. Thẻ như <b>Quy tắc 3</b> chỉ quy tắc đang dùng.</p>
+  <ul class="answers">
+    <li><b>99.2 %</b>thời gian kernel thuộc về <code>naive_gemm</code>: 122.7 trong 123.7 ms.</li>
+    <li><b>72 lần</b><code>naive_gemm</code> dài 11.158 ms. <code>Kernel2</code> của cuBLAS làm cùng phép tính trong 0.155 ms.</li>
+    <li><b>101.0 ms</b>CPU đứng chờ GPU. Trong lúc đó GPU chạy <code>naive_gemm</code>. Đây không phải là lỗi.</li>
+    <li><b>22.9 ms</b>chi phí lần đầu của <code>.sum()</code> rơi vào range item_in_loop, vì warmup không gọi <code>.sum()</code>.</li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap col">
+  <h2><span class="num">B1</span>Chương trình làm gì</h2>
+  <p>Bước 1 của quy trình: đọc code và đếm. <code>profile_gemm.py</code> có 3 range lớn:</p>
+  <div class="cmd"><div class="bar"><span>benchmarks/profile_gemm.py (rút gọn)</span></div><pre><code>A, B, C = torch.randn(n, n, device="cuda") × 3        <span class="c"># n = 1024</span>
+
+with torch.cuda.nvtx.range("warmup"):
+    gemm.naive(A, B, C, 0.5, -0.1)
+    torch.addmm(C, A, B, beta=-0.1, alpha=0.5)
+    torch.cuda.synchronize()
+
+with torch.cuda.nvtx.range("measure"):
+    for _ in range(5):
+        with torch.cuda.nvtx.range("naive"):  gemm.naive(A, B, C, 0.5, -0.1)
+        with torch.cuda.nvtx.range("cublas"): torch.addmm(C, A, B, beta=-0.1, alpha=0.5)
+    torch.cuda.synchronize()
+
+with torch.cuda.nvtx.range("item_in_loop"):
+    for _ in range(5):
+        total += gemm.naive(A, B, C, 0.5, -0.1).sum().item()
+    torch.cuda.synchronize()</code></pre></div>
+  <p><code>gemm.naive(A, B, C, 0.5, -0.1)</code> và <code>torch.addmm(C, A, B, beta=-0.1, alpha=0.5)</code> tính cùng một công thức: <code>0.5 * A @ B - 0.1 * C</code>. Vì vậy bạn so được 2 kernel của chúng.</p>
+  <p>Bảng dưới là số lần bạn chờ đợi, và các tên mà mỗi dòng code tạo ra trong báo cáo. Tôi nối các cột bằng 3 cách ở <a href="#a-ten">A5</a>.</p>
+  <div class="scroll wide"><table class="stack">
+    <thead><tr><th>Dòng code</th><th class="num">Số lần</th><th>CPU gọi (bảng CUDA API)</th><th>GPU làm (bảng kernel, bảng copy)</th></tr></thead>
+    <tbody>
+      <tr><td><code>torch.randn(n, n, device="cuda")</code></td><td class="num">3</td><td><code>cudaLaunchKernel</code></td><td>kernel <code>distribution_elementwise_grid_stride_kernel</code></td></tr>
+      <tr><td><code>gemm.naive(A, B, C, 0.5, -0.1)</code></td><td class="num">1 + 5 + 5 = 11</td><td><code>cudaMemcpyAsync</code>, <code>cudaLaunchKernel</code></td><td>copy GPU → GPU 4 MiB (<code>C.clone()</code> ở <code>torch_ext/ops.cu:51</code>), kernel <code>naive_gemm</code></td></tr>
+      <tr><td><code>torch.addmm(C, A, B, …)</code></td><td class="num">1 + 5 = 6</td><td><code>cudaMemcpyAsync</code>, <code>cudaMemsetAsync</code>, <code>cuLaunchKernel</code></td><td>copy GPU → GPU 4 MiB, memset 512 byte, kernel <code>Kernel2</code></td></tr>
+      <tr><td><code>.sum()</code></td><td class="num">5</td><td><code>cudaMemsetAsync</code>, <code>cudaLaunchKernel</code></td><td>memset 4 byte, kernel <code>reduce_kernel</code></td></tr>
+      <tr><td><code>.item()</code></td><td class="num">5</td><td><code>cudaMemcpyAsync</code>, <code>cudaStreamSynchronize</code></td><td>copy GPU → CPU 4 byte</td></tr>
+      <tr><td><code>torch.cuda.synchronize()</code></td><td class="num">3</td><td><code>cudaDeviceSynchronize</code></td><td>không có việc mới: CPU chỉ chờ</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Mỗi bảng phủ bao nhiêu thời gian</h3>
+  <div class="scale wide" role="img" aria-label="So sánh độ dài: chương trình 2365.5 ms, đoạn có việc GPU 251.6 ms, tổng bảng CUDA API 181.2 ms, tổng bảng kernel 123.7 ms">
+    <div class="srow"><span>Chương trình dưới nsys: <b>2,365.5 ms</b></span><div class="sbar"><i class="g-init" style="width:100%"></i></div></div>
+    <div class="srow"><span>Đoạn có việc GPU: <b>251.6 ms</b></span><div class="sbar"><i class="g-send" style="width:10.64%"></i></div></div>
+    <div class="srow"><span>Tổng của bảng CUDA API: <b>181.2 ms</b></span><div class="sbar"><i class="g-wait" style="width:7.66%"></i></div></div>
+    <div class="srow"><span>Tổng của bảng kernel: <b>123.7 ms</b></span><div class="sbar"><i class="g-mem" style="width:5.23%"></i></div></div>
+  </div>
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 1</a><a class="rtag" href="#a-quy-tac">Quy tắc 2</a>Hai bảng số chỉ nói về một phần nhỏ của 2,365.5 ms. Trong 1,618 ms đầu, Python khởi động, import torch, import gemm và khởi tạo CUDA. Hai bảng chồng lên nhau: 181.2 + 123.7 ms lớn hơn 251.6 ms của đoạn có việc GPU.</p>
+</div></section>
+
+<section id="b-kernel" class="band"><div class="wrap col">
+  <h2><span class="num">B2</span>Bảng kernel: GPU dùng thời gian cho kernel nào?</h2>
+  <div class="out wide"><div class="lbl"><code>nsys stats -r cuda_gpu_kern_sum:base reports/gemm.nsys-rep</code></div><pre><code> Time (%)  Total Time (ns)  Instances    Avg (ns)      Med (ns)     Min (ns)    Max (ns)   StdDev (ns)                     Name
  --------  ---------------  ---------  ------------  ------------  ----------  ----------  -----------  -------------------------------------------
-     99.3      142,398,212         11  12,945,292.0  12,895,413.0  12,403,476  13,831,542    441,329.1  naive_gemm
-      0.7          943,937          6     157,322.8     157,136.0     156,385     159,200        988.3  Kernel2
-      0.0           58,305          5      11,661.0      10,848.0      10,496      14,465      1,652.5  reduce_kernel
-      0.0           22,272          3       7,424.0       7,360.0       7,264       7,648        199.8  distribution_elementwise_grid_stride_kernel</code></pre></div>
-  <div class="scroll"><table class="stack">
-    <thead><tr><th>Cột</th><th>Nghĩa</th></tr></thead>
+<span class="hl">     99.2      122,738,353         11  11,158,032.1  11,158,125.0  11,156,398  11,159,021        745.6  naive_gemm</span>
+      0.8          932,545          6     155,424.2     155,472.0     154,688     156,097        584.0  Kernel2
+      0.0           25,472          5       5,094.4       4,960.0       4,928       5,696        336.7  reduce_kernel
+      0.0           22,208          3       7,402.7       7,328.0       7,296       7,584        157.9  distribution_elementwise_grid_stride_kernel</code></pre></div>
+
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 3</a><b>Số lần khớp với code.</b></p>
+  <div class="scroll wide"><table class="stack nw3">
+    <thead><tr><th>Name</th><th class="num">Instances</th><th>Dòng code</th><th>Số lần theo code</th></tr></thead>
     <tbody>
-      <tr><td><code>Time (%)</code></td><td>Phần của kernel này trong tổng thời gian GPU chạy kernel.</td></tr>
-      <tr><td><code>Total Time (ns)</code></td><td>Tổng thời gian của mọi lần chạy. 1 ms = 1,000,000 ns.</td></tr>
-      <tr><td><code>Instances</code></td><td>Số lần kernel chạy.</td></tr>
-      <tr><td><code>Avg</code>, <code>Med</code>, <code>Min</code>, <code>Max</code></td><td>Thời gian của một lần chạy: trung bình, trung vị, nhỏ nhất, lớn nhất.</td></tr>
-      <tr><td><code>Name</code></td><td>Tên kernel. <code>Kernel2</code> là kernel của cuBLAS mà <code>torch.addmm</code> gọi. <code>reduce_kernel</code> là <code>.sum()</code>. <code>distribution_elementwise_grid_stride_kernel</code> là <code>torch.randn</code>.</td></tr>
+      <tr><td><code>naive_gemm</code></td><td class="num">11</td><td><code>gemm.naive(…)</code></td><td>1 trong warmup + 5 trong measure + 5 trong item_in_loop</td></tr>
+      <tr><td><code>Kernel2</code></td><td class="num">6</td><td><code>torch.addmm(…)</code></td><td>1 trong warmup + 5 trong measure</td></tr>
+      <tr><td><code>reduce_kernel</code></td><td class="num">5</td><td><code>.sum()</code></td><td>5 trong item_in_loop</td></tr>
+      <tr><td><code>distribution_elementwise_grid_stride_kernel</code></td><td class="num">3</td><td><code>torch.randn(…)</code></td><td>3 tensor: A, B, C</td></tr>
     </tbody>
   </table></div>
-  <p class="take"><b>Đọc ra:</b> <code>naive_gemm</code> chạy 11 lần (1 lần warm-up, 5 lần trong measure, 5 lần trong item_in_loop). Mỗi lần mất khoảng 12.9 ms, và kernel này chiếm 99.3 % thời gian GPU. <code>Kernel2</code> của cuBLAS làm cùng phép nhân trong 0.157 ms, tức nhanh hơn 82 lần. Vậy <code>naive_gemm</code> là kernel cần tối ưu.</p>
 
-  <h3>Bảng 2: CPU nằm trong hàm CUDA nào lâu nhất</h3>
-  <div class="out wide"><div class="lbl">cuda_api_sum (output thật, 4 dòng đầu)</div><pre><code> Time (%)  Total Time (ns)  Num Calls    Avg (ns)      Med (ns)    Min (ns)    Max (ns)   StdDev (ns)                 Name
- --------  ---------------  ---------  ------------  ------------  ---------  ----------  ------------  --------------------------------
-     36.2       66,968,481          2  33,484,240.5  33,484,240.5     60,694  66,907,787  47,268,032.8  cudaDeviceSynchronize
-     30.4       56,373,366          7   8,053,338.0   9,933,611.0     54,012  17,165,679   6,956,098.9  cuLibraryLoadData
-     27.9       51,648,635          5  10,329,727.0  12,735,775.0     10,781  13,303,279   5,773,458.3  cudaStreamSynchronize
-      4.3        7,973,575         19     419,661.8       3,677.0      2,555   7,458,818   1,707,094.2  cudaLaunchKernel
-<span class="c">     … 20 dòng nữa, mỗi dòng dưới 1 %</span></code></pre></div>
-  <div class="scroll"><table class="stack nowrap">
-    <thead><tr><th>Hàm</th><th>Tổng, số lần</th><th>Nghĩa</th></tr></thead>
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 1</a><b><code>naive_gemm</code> chiếm 99.2 % của bảng, và 5.2 % của chương trình.</b> 99.2 % là 122.7 ms trong 123.7 ms thời gian kernel. Chương trình dài 2,365.5 ms.</p>
+
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 4</a><b>Một lần chạy mất 11.158 ms, và rất ổn định.</b> 11 lần chạy nằm từ 11.1564 tới 11.1590 ms. Lần dài nhất chỉ hơn lần ngắn nhất 2.6 µs, tức 0.02 %. <code>Avg</code> và <code>Med</code> bằng nhau tới 4 chữ số. Lần chạy trong warmup (11.1573 ms) không chậm hơn các lần khác: kernel này không cần warm-up; chỉ việc nạp code cần.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Kernel</th><th class="num">Med</th><th class="num">Min</th><th class="num">Max</th><th class="num">StdDev so với Avg</th></tr></thead>
     <tbody>
-      <tr><td><code>cudaDeviceSynchronize</code></td><td class="num">67.0 ms, 2 lần</td><td><code>torch.cuda.synchronize()</code>: CPU chờ GPU chạy xong mọi kernel đã gửi.</td></tr>
-      <tr><td><code>cuLibraryLoadData</code></td><td class="num">56.4 ms, 7 lần</td><td>CUDA nạp code của một kernel ở lần dùng đầu. Phần lớn là code của cuBLAS, trong warm-up.</td></tr>
-      <tr><td><code>cudaStreamSynchronize</code></td><td class="num">51.6 ms, 5 lần</td><td>5 lần <code>.item()</code>: CPU chờ để lấy một số từ GPU.</td></tr>
-      <tr><td><code>cudaLaunchKernel</code></td><td class="num">8.0 ms, 19 lần</td><td>Launch kernel. Trung vị 3.7 µs. Lần chậm nhất (7.5 ms) là lần đầu launch <code>reduce_kernel</code>.</td></tr>
+      <tr><td><code>naive_gemm</code></td><td class="num">11.158 ms</td><td class="num">11.156 ms</td><td class="num">11.159 ms</td><td class="num">0.007 %</td></tr>
+      <tr><td><code>Kernel2</code> (cuBLAS)</td><td class="num">0.1555 ms</td><td class="num">0.1547 ms</td><td class="num">0.1561 ms</td><td class="num">0.4 %</td></tr>
     </tbody>
   </table></div>
-  <p class="take"><b>Đọc ra:</b> 3 dòng đầu là các hàm chờ. Các hàm này không chậm: trong lúc đó, CPU đứng đợi vì GPU còn đang chạy <code>naive_gemm</code>.</p>
+  <p class="take"><b>Kết luận 1:</b> <code>naive_gemm</code> (11.158 ms) chậm hơn <code>Kernel2</code> của cuBLAS (0.1555 ms) 72 lần, cho cùng một phép tính. Kernel là chỗ chậm của chương trình này. nsys không nói vì sao kernel chậm: đó là việc của ncu.</p>
 
-  <p>Nếu bạn chạy <code>nsys stats</code> không có <code>-r</code>, nsys in thêm các bảng sau. Lúc đầu, bạn chỉ cần biết chúng là gì:</p>
-  <ul>
-    <li><code>nvtx_sum</code>: thời gian của các range NVTX (mục <a href="#nvtx">NVTX</a>).</li>
-    <li><code>osrt_sum</code>: lời gọi hệ điều hành, như <code>read</code>, <code>poll</code>. Số rất lớn vì các thread nằm chờ. Bỏ qua bảng này lúc đầu.</li>
-    <li><code>cuda_gpu_mem_time_sum</code>, <code>cuda_gpu_mem_size_sum</code>: thời gian và dung lượng của các lần copy, memset.</li>
-    <li>Dòng <code>SKIPPED</code>: chương trình không dùng OpenGL, Vulkan, OpenMP. Bỏ qua.</li>
-  </ul>
+  <h3>So với lần chạy ngày 19/12</h3>
+  <p>Bạn đã profile cùng code này ngày 19/12. Source của kernel không đổi giữa 2 lần (commit cuối của <code>naive.cu</code> là ngày 4/12).</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Lần chạy</th><th class="num">Med</th><th class="num">Min</th><th class="num">Max</th></tr></thead>
+    <tbody>
+      <tr><td>19/12/2026</td><td class="num">11.391 ms</td><td class="num">11.154 ms</td><td class="num">11.975 ms</td></tr>
+      <tr><td>23/12/2026</td><td class="num">11.158 ms</td><td class="num">11.156 ms</td><td class="num">11.159 ms</td></tr>
+    </tbody>
+  </table></div>
+  <p><code>Min</code> của 2 lần chạy gần bằng nhau: 11.154 và 11.156 ms. Ngày 19/12, một số lần chạy chậm hơn mức đó tới 0.82 ms. Báo cáo không cho biết lý do; GPU này cũng vẽ màn hình, nên chương trình khác có thể đã dùng nó.</p>
+  <p class="take"><b>Kết luận 2:</b> cùng một kernel, 2 lần profile lệch nhau 2 % ở <code>Med</code>. Khi bạn so 2 phiên bản kernel, hãy chạy chúng trong cùng một lần profile. Xem cả <code>Min</code>: nó ít bị chương trình khác làm lệch hơn <code>Med</code>.</p>
 </div></section>
 
-<section id="buoc-3" class="band sea"><div class="wrap">
+<section id="b-api" class="band"><div class="wrap col">
+  <h2><span class="num">B3</span>Bảng CUDA API: CPU ở trong hàm nào lâu nhất?</h2>
+  <div class="out wide"><div class="lbl"><code>nsys stats -r cuda_api_sum reports/gemm.nsys-rep</code></div><pre><code> Time (%)  Total Time (ns)  Num Calls    Avg (ns)      Med (ns)    Min (ns)   Max (ns)   StdDev (ns)                 Name
+ --------  ---------------  ---------  ------------  ------------  --------  ----------  ------------  --------------------------------
+<span class="hl">     39.2       70,970,381          7  10,138,625.9  11,899,468.0    76,024  17,825,532   6,747,041.4  cuLibraryLoadData</span>
+<span class="hi">     31.1       56,284,991          3  18,761,663.7       6,452.0     2,214  56,276,325  32,488,649.8  cudaDeviceSynchronize</span>
+<span class="hi">     24.7       44,744,044          5   8,948,808.8  11,148,828.0   157,849  11,150,892   4,914,299.7  cudaStreamSynchronize</span>
+      3.3        5,974,647         19     314,455.1       3,667.0     2,625   5,368,899   1,228,941.8  cudaLaunchKernel
+      0.4          814,311          1     814,311.0     814,311.0   814,311     814,311           0.0  cudaHostAlloc
+      0.3          586,400          8      73,300.0       1,162.0       321     252,017     104,053.5  cuLibraryGetKernel
+      0.3          469,430          6      78,238.3      77,717.0     2,545     146,658      47,622.7  cudaMalloc
+      0.1          245,845          1     245,845.0     245,845.0   245,845     245,845           0.0  cudaFree
+      0.1          238,953          6      39,825.5         301.0       270     237,480      96,830.5  cuKernelGetFunction
+      0.1          211,372         25       8,454.9         131.0       100     206,871      41,336.9  cuStreamGetGreenCtx
+      0.1          177,836         18       9,879.8         275.5       230     168,659      39,631.7  cudaEventCreateWithFlags
+      0.1          176,242        880         200.3         180.0        70       5,640         254.3  cuGetProcAddress_v2
+      0.1          155,916         22       7,087.1       5,220.0     2,465      21,902       5,191.7  cudaMemcpyAsync
+      0.0           44,954         11       4,086.7       2,805.0     2,334      11,511       2,777.0  cudaMemsetAsync
+      0.0           38,311          6       6,385.2       3,431.5     3,146      20,408       6,887.7  cuLaunchKernel
+      0.0           20,288         38         533.9         395.5       190       4,900         737.2  cudaGetDriverEntryPointByVersion
+      0.0           19,747         15       1,316.5         400.0       250       8,446       2,198.8  cudaStreamIsCapturing
+      0.0            8,186          1       8,186.0       8,186.0     8,186       8,186           0.0  cuLogsRegisterCallback
+      0.0            6,372          4       1,593.0       1,533.0     1,312       1,994         318.7  cuInit
+      0.0            3,836          6         639.3         305.0       200       1,803         647.0  cudaStreamGetCaptureInfo
+      0.0            3,826         19         201.4         170.0        70         531         128.8  cuKernelGetName
+      0.0            2,785          1       2,785.0       2,785.0     2,785       2,785           0.0  cuLogsUnregisterCallback
+      0.0            1,532          3         510.7         150.0       150       1,232         624.7  cuModuleGetLoadingMode
+      0.0              922          2         461.0         461.0       381         541         113.1  cudaGetDeviceProperties</code></pre></div>
+  <p>Bảng có 24 dòng. Chia chúng thành 5 nhóm theo <a href="#a-ham">A4</a>, rồi đọc kỹ 2 nhóm đầu.</p>
+
+  <div class="gbar wide" id="gbar" role="img" aria-label="Chờ GPU 55.8 %, nạp code lần đầu 39.6 %, gửi việc 3.4 %, bộ nhớ 0.8 %, khởi tạo 0.3 %"></div>
+  <ul class="gkey wide" id="gkey"></ul>
+  <p>Hai nhóm đầu chiếm 95.4 % của bảng. Trong nhóm gửi việc, <code>cudaLaunchKernel</code> có 5.97 ms, nhưng 5.85 ms trong đó thuộc 2 lần launch đầu của 2 kernel mới (0.49 ms và 5.37 ms). Đó cũng là chi phí của lần dùng đầu.</p>
+
+  <div class="fchips" role="group" aria-label="Lọc bảng theo nhóm" id="fchips"></div>
+  <div class="scroll wide"><table class="stack" id="apiTable">
+    <thead><tr><th>Hàm</th><th>Nhóm</th><th class="num">Tổng</th><th class="num">Số lần</th><th class="num">Med</th><th class="num">Max</th><th>Nghĩa, và dòng code gọi nó</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+
+  <h3>Nhóm chờ: 101.0 ms</h3>
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 5</a><b>Thời gian chờ bằng thời gian GPU bận.</b> So 2 cột dưới đây:</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Lời gọi</th><th class="num">CPU chờ</th><th>GPU làm gì trong lúc đó</th></tr></thead>
+    <tbody>
+      <tr><td><code>cudaDeviceSynchronize</code> ở cuối measure</td><td class="num">56.28 ms</td><td>5 <code>naive_gemm</code> và 5 <code>Kernel2</code>: 56.57 ms</td></tr>
+      <tr><td><code>cudaStreamSynchronize</code> trong <code>.item()</code>, vòng 2 tới vòng 5</td><td class="num">11.14 tới 11.15 ms</td><td>1 <code>naive_gemm</code>: 11.16 ms</td></tr>
+    </tbody>
+  </table></div>
+  <p>CPU chờ ít hơn GPU chạy một chút, vì CPU gọi sync sau khi kernel đầu tiên đã bắt đầu.</p>
+
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 4</a><b><code>Avg</code> của <code>cudaDeviceSynchronize</code> vô nghĩa.</b> <code>Avg</code> là 18.76 ms và <code>Med</code> là 6.5 µs: lệch nhau khoảng 2,900 lần. Đây là 3 lời gọi của nó:</p>
+  <ul class="calls">
+    <li><b>6.5 µs</b> · cuối warmup</li>
+    <li class="long"><b>56.28 ms</b> · cuối measure</li>
+    <li><b>2.2 µs</b> · cuối item_in_loop</li>
+  </ul>
+  <p>Không lời gọi nào dài 18.76 ms. Lời gọi thứ nhất và thứ ba ngắn, vì GPU đã rảnh trước khi CPU gọi sync. Chỉ lời gọi thứ hai phải chờ: 10 kernel còn nằm trong hàng đợi.</p>
+
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 6</a><b><code>cudaStreamSynchronize</code> có 5 lời gọi, bằng số vòng lặp của item_in_loop.</b> Vòng lặp đó không có chữ <code>synchronize</code>. Sync ẩn là <code>.item()</code>.</p>
+  <ul class="calls">
+    <li><b>0.16 ms</b> · vòng 1</li>
+    <li class="long"><b>11.14 ms</b> · vòng 2</li>
+    <li class="long"><b>11.15 ms</b> · vòng 3</li>
+    <li class="long"><b>11.15 ms</b> · vòng 4</li>
+    <li class="long"><b>11.15 ms</b> · vòng 5</li>
+  </ul>
+  <p>Vòng 1 ngắn vì <code>naive_gemm</code> đã chạy xong từ trước: trong lúc đó, CPU nạp code của <code>reduce_kernel</code>.</p>
+
+  <h3>Nhóm nạp code: 71.8 ms</h3>
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 7</a><b><code>cuLibraryLoadData</code> có 7 lời gọi. Một lời gọi nằm sai chỗ.</b></p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Nằm ở</th><th>Code của kernel nào</th><th class="num">Thời gian</th></tr></thead>
+    <tbody>
+      <tr><td>Trước mọi range</td><td>kernel của <code>torch.randn</code></td><td class="num">7.87 ms</td></tr>
+      <tr><td>warmup</td><td><code>naive_gemm</code></td><td class="num">0.08 ms</td></tr>
+      <tr><td>warmup</td><td>cuBLAS, trong lần gọi <code>torch.addmm</code> đầu tiên (4 lời gọi)</td><td class="num">3.40 + 17.83 + 12.42 + 11.90 = 45.54 ms</td></tr>
+      <tr><td><span class="yes">item_in_loop</span></td><td><code>reduce_kernel</code> của <code>.sum()</code></td><td class="num">17.48 ms</td></tr>
+    </tbody>
+  </table></div>
+  <p>6 lời gọi nằm trước range measure: warmup làm đúng việc của nó. Lời gọi thứ 7 nằm trong item_in_loop, vì warmup không gọi <code>.sum()</code>. Lần launch <code>reduce_kernel</code> đầu tiên đi ngay sau nó và dài 5.37 ms: đó là <code>Max</code> của dòng <code>cudaLaunchKernel</code>, lớn hơn <code>Med</code> (3.7 µs) 1,460 lần.</p>
+  <p class="take"><b>Kết luận 3:</b> 22.9 ms chi phí lần đầu của <code>.sum()</code> (17.48 + 5.37) rơi vào item_in_loop. Mục B4 cho thấy hậu quả.</p>
+</div></section>
+
+<section id="b-range" class="band"><div class="wrap col">
+  <h2><span class="num">B4</span>Từng range: đoạn code nào dùng bao nhiêu thời gian?</h2>
+  <p>Thêm <code>:nvtx-name</code> và <code>--timeunit msec</code> vào bảng kernel. Mỗi kernel tách theo range gọi nó:</p>
+  <div class="out wide"><div class="lbl"><code>nsys stats --timeunit msec -r cuda_gpu_kern_sum:nvtx-name:base reports/gemm.nsys-rep</code></div><pre><code> Time (%)  Total Time (ms)  Instances  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)                     Name
+ --------  ---------------  ---------  --------  --------  --------  --------  -----------  -------------------------------------------
+     45.1          55.7922          5   11.1584   11.1586   11.1581   11.1586       0.0002  naive/naive_gemm
+     45.1          55.7888          5   11.1578   11.1577   11.1564   11.1590       0.0010  item_in_loop/naive_gemm
+      9.0          11.1573          1   11.1573   11.1573   11.1573   11.1573       0.0000  warmup/naive_gemm
+      0.6           0.7766          5    0.1553    0.1552    0.1547    0.1561       0.0006  cublas/Kernel2
+      0.1           0.1559          1    0.1559    0.1559    0.1559    0.1559       0.0000  warmup/Kernel2
+      0.0           0.0255          5    0.0051    0.0050    0.0049    0.0057       0.0003  item_in_loop/reduce_kernel
+      0.0           0.0222          3    0.0074    0.0073    0.0073    0.0076       0.0002  distribution_elementwise_grid_stride_kernel</code></pre></div>
+  <p><code>naive_gemm</code> chạy 11.158 ms trong cả 3 range. Bảng dùng tên range trong cùng: 5 lần chạy trong measure có tên <code>naive/…</code> và <code>cublas/…</code>, không phải <code>measure/…</code>.</p>
+
+  <h3>Thời gian CPU và GPU của mỗi range</h3>
+  <p><a class="rtag" href="#a-quy-tac">Quy tắc 8</a>Bảng dưới ghép <code>nvtx_sum</code> và <code>nvtx_gpu_proj_sum</code> (lệnh 3 ở <a href="#a-lenh">A2</a>).</p>
+  <div class="scroll wide"><table>
+    <thead><tr><th>Range</th><th class="num">Số lần</th><th class="num"><code>nvtx_sum</code><br>CPU ở trong range (Avg)</th><th class="num"><code>nvtx_gpu_proj_sum</code><br>GPU: từ việc đầu tới việc cuối (Proj Avg)</th><th class="num">Số việc GPU<br>(Avg GPU Ops)</th><th class="num">GPU bận thật</th><th class="num">GPU bận<br>so với range</th></tr></thead>
+    <tbody>
+      <tr><td><code>warmup</code></td><td class="num">1</td><td class="num">114.53 ms</td><td class="num">105.59 ms</td><td class="num">5</td><td class="num">11.32 ms</td><td class="num">9.9 %</td></tr>
+      <tr><td><code>measure</code></td><td class="num">1</td><td class="num">56.73 ms</td><td class="num">56.64 ms</td><td class="num">25</td><td class="num">56.62 ms</td><td class="num">99.8 %</td></tr>
+      <tr><td><code>item_in_loop</code></td><td class="num">1</td><td class="num">79.82 ms</td><td class="num">79.77 ms</td><td class="num">25</td><td class="num">55.84 ms</td><td class="num">70.0 %</td></tr>
+      <tr><td><code>naive</code></td><td class="num">5</td><td class="num">41.0 µs</td><td class="num">11.165 ms</td><td class="num">2</td><td class="num"></td><td class="num"></td></tr>
+      <tr><td><code>cublas</code></td><td class="num">5</td><td class="num">40.9 µs</td><td class="num">0.1625 ms</td><td class="num">3</td><td class="num"></td><td class="num"></td></tr>
+    </tbody>
+    <caption>Hai cột cuối không có trong bảng của nsys. Tôi tính chúng từ <code>reports/gemm.sqlite</code>: tổng thời gian của mọi kernel, copy và memset trong range.</caption>
+  </table></div>
+  <ul>
+    <li><b>Range <code>naive</code>:</b> CPU ở trong range 41.0 µs. GPU làm việc của range đó trong 11.165 ms. CPU chỉ gửi 2 việc rồi ra khỏi khối <code>with</code>.</li>
+    <li><b>Range <code>warmup</code>:</b> Proj time là 105.59 ms, nhưng GPU chỉ bận 11.32 ms. Trong phần còn lại, GPU rảnh và CPU nạp code của cuBLAS.</li>
+    <li><b>Range <code>measure</code>:</b> range kết thúc bằng một lệnh sync, nên 2 cột gần bằng nhau: 56.73 và 56.64 ms.</li>
+  </ul>
+
+  <h3>Chỉ xem đoạn đo</h3>
+  <div class="out wide"><div class="lbl"><code>nsys stats --timeunit msec --filter-nvtx measure -r cuda_gpu_kern_sum:base,cuda_api_sum reports/gemm.nsys-rep</code></div><pre><code> Time (%)  Total Time (ms)  Instances  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)     Name
+ --------  ---------------  ---------  --------  --------  --------  --------  -----------  ----------
+<span class="hl">     98.6          55.7922          5   11.1584   11.1586   11.1581   11.1586       0.0002  naive_gemm</span>
+      1.4           0.7766          5    0.1553    0.1552    0.1547    0.1561       0.0006  Kernel2
+
+ Time (%)  Total Time (ms)  Num Calls  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)          Name
+ --------  ---------------  ---------  --------  --------  --------  --------  -----------  ---------------------
+<span class="hi">     99.8          56.2763          1   56.2763   56.2763   56.2763   56.2763       0.0000  cudaDeviceSynchronize</span>
+      0.1           0.0657         10    0.0066    0.0053    0.0036    0.0177       0.0044  cudaMemcpyAsync
+      0.0           0.0212          5    0.0042    0.0036    0.0030    0.0078       0.0020  cudaLaunchKernel
+      0.0           0.0179          5    0.0036    0.0034    0.0031    0.0045       0.0006  cuLaunchKernel
+      0.0           0.0154          5    0.0031    0.0028    0.0025    0.0045       0.0008  cudaMemsetAsync
+      0.0           0.0035         10    0.0003    0.0003    0.0003    0.0005       0.0001  cudaStreamIsCapturing
+      0.0           0.0028         20    0.0001    0.0001    0.0001    0.0003       0.0000  cuStreamGetGreenCtx
+      0.0           0.0015          5    0.0003    0.0003    0.0003    0.0003       0.0000  cuKernelGetFunction
+      0.0           0.0012          5    0.0002    0.0002    0.0002    0.0005       0.0001  cuKernelGetName</code></pre></div>
+  <p>Bảng CUDA API còn 9 dòng thay vì 24. <code>cuLibraryLoadData</code> không còn. Chỉ còn một lần chờ, và nó chiếm 99.8 %.</p>
+  <p class="take"><b>Kết luận 4:</b> range measure là một đoạn đo sạch. GPU bận 99.8 % thời gian, không có chi phí lần đầu, và chỉ có một sync ở cuối. Con số 11.158 ms của <code>naive_gemm</code> đáng tin.</p>
+
+  <h3>Vì sao item_in_loop dài hơn measure 23.1 ms?</h3>
+  <p>item_in_loop dài 79.82 ms; measure dài 56.73 ms. item_in_loop còn làm ít việc GPU hơn: nó không có <code>Kernel2</code>. Nếu chỉ nhìn 2 số này, bạn dễ đổ lỗi cho <code>.item()</code>. Báo cáo nói khác:</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Phần của item_in_loop</th><th class="num">Dài</th><th>GPU</th></tr></thead>
+    <tbody>
+      <tr><td>Vòng 1</td><td class="num">35.0 ms</td><td>Bận 11.2 ms, rồi rảnh 21.7 ms: CPU nạp code của <code>reduce_kernel</code> (17.48 ms) và launch nó lần đầu (5.37 ms).</td></tr>
+      <tr><td>Vòng 2 tới vòng 5</td><td class="num">11.19 ms mỗi vòng</td><td>Bận gần hết: một <code>naive_gemm</code> dài 11.16 ms.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="take"><b>Kết luận 5:</b> phần dài thêm nằm ở vòng 1, do warmup thiếu <code>.sum()</code>. <code>.item()</code> chỉ thêm khoảng 0.03 ms mỗi vòng (11.19 so với 11.16 ms).</p>
+</div></section>
+
+<section id="b-timeline" class="band sea"><div class="wrap">
   <div class="col">
-    <h2><span class="num">3</span>Xem timeline bằng nsys-ui</h2>
-    <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>nsys-ui reports/gemm.nsys-rep</code></pre></div>
-    <p>Bảng số cho bạn tổng thời gian. Timeline cho bạn thứ tự: việc nào chạy trước, việc nào chờ việc nào. Hình dưới vẽ lại các dòng chính của nsys-ui từ cùng file báo cáo. Bấm lần lượt 5 nút, từ 1 tới 5.</p>
+    <h2><span class="num">B5</span>Timeline: xếp các con số lên trục thời gian</h2>
+    <p>Bảng số cho bạn tổng. Timeline cho bạn thứ tự: việc nào chạy trước, việc nào chờ việc nào. Hình dưới vẽ lại các dòng chính của nsys-ui từ báo cáo của bạn. Bấm lần lượt 5 nút, từ 1 tới 5. Mỗi nút chỉ ra nơi một con số trong bảng xuất hiện.</p>
   </div>
 
   <div class="chips" role="group" aria-label="Phóng to timeline">
     <button class="chip" type="button" data-view="all" aria-pressed="true"><b>1</b>Cả chương trình</button>
-    <button class="chip" type="button" data-view="gpu" aria-pressed="false"><b>2</b>Phần có việc GPU</button>
-    <button class="chip" type="button" data-view="warm" aria-pressed="false"><b>3</b>Warm-up</button>
+    <button class="chip" type="button" data-view="gpu" aria-pressed="false"><b>2</b>Đoạn có việc GPU</button>
+    <button class="chip" type="button" data-view="warm" aria-pressed="false"><b>3</b>Warm-up: nạp code</button>
     <button class="chip" type="button" data-view="launch" aria-pressed="false"><b>4</b>CPU gửi 10 kernel</button>
     <button class="chip" type="button" data-view="item" aria-pressed="false"><b>5</b>Vòng lặp .item()</button>
   </div>
   <p class="story" id="story" aria-live="polite"></p>
-  <div class="fig" id="tl"><svg role="img" aria-label="Timeline của reports/gemm.nsys-rep với các dòng Python, NVTX, CUDA API và GPU"></svg></div>
+  <div class="fig" id="tl"><svg role="img" aria-label="Timeline của reports/gemm.nsys-rep với các dòng Chương trình, NVTX, CUDA API và GPU"></svg></div>
   <div class="readout" id="readout" aria-live="polite">Rê chuột hoặc chạm vào một ô để xem tên, thời điểm và độ dài.</div>
   <ul class="legend">
-    <li><i style="background:#8fd3ff"></i>kernel</li>
+    <li><i style="background:#8fd3ff"></i>kernel (bảng kernel)</li>
     <li><i style="background:#ffffff"></i>copy, memset trên GPU</li>
     <li><i style="background:#c3d3e6"></i>CPU gọi hàm CUDA</li>
     <li><i style="background:#5a7aa8"></i>CPU nạp code của kernel</li>
     <li><i style="background:#ff5c8a"></i>CPU chờ GPU (sync)</li>
     <li><i style="background:rgba(143,211,255,.14);outline:1px solid #8fd3ff"></i>range NVTX</li>
   </ul>
-  <p class="figcap">Trục thời gian tính bằng ms, từ lúc nsys khởi động chương trình. Các dòng NVTX, CUDA API và GPU là dữ liệu thật của <code>reports/gemm.nsys-rep</code>. Dòng Python là ước lượng: tôi đo ranh giới các pha ở một lần chạy khác có in thời điểm, và chúng lệch dưới 2 %.</p>
+  <p class="figcap">Trục thời gian tính bằng ms, từ lúc nsys bắt đầu ghi. Các dòng NVTX, CUDA API và GPU là dữ liệu của <code>reports/gemm.sqlite</code>. Dòng Chương trình chia theo 3 mốc của báo cáo: lời gọi <code>cudaMalloc</code> đầu tiên (1,618 ms), range NVTX đầu và cuối, và độ dài của lần ghi (2,365.5 ms). Hình không vẽ các lời gọi ngắn của nhóm khởi tạo.</p>
 
   <div class="col">
-    <h3>Tìm các dòng này trong nsys-ui</h3>
+    <h3>Mở cùng hình này trong nsys-ui</h3>
+    <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>nsys-ui reports/gemm.nsys-rep</code></pre></div>
     <ul class="ui">
       <li><b>CUDA HW (… NVIDIA GeForce RTX 5060 Ti)</b>: việc trên GPU. Mở dòng này để thấy kernel và các lần copy.</li>
-      <li>Dòng của tiến trình <b>python</b> (trong nhóm Threads hoặc Processes): có dòng <b>CUDA API</b> (lời gọi của CPU) và dòng <b>NVTX</b>.</li>
+      <li>Dòng của tiến trình <b>python</b>: có dòng <b>CUDA API</b> (lời gọi của CPU) và dòng <b>NVTX</b>.</li>
       <li>Phóng to: kéo chuột trên timeline để chọn một vùng, bấm chuột phải, rồi chọn <b>Zoom into Selection</b>.</li>
-      <li>Rê chuột lên một kernel: nsys-ui hiện grid, block và số register của nó. Bấm vào kernel: nsys-ui tô sáng lời gọi launch của kernel đó, như hình trên.</li>
+      <li>Bấm vào một kernel: nsys-ui tô sáng lời gọi launch của kernel đó, như hình trên.</li>
     </ul>
-
-    <h3>3 dấu hiệu cần tìm trên mọi timeline</h3>
-  </div>
-  <div class="signs">
-    <div class="sign"><strong>Khoảng trống trên dòng GPU</strong><p>GPU đang rảnh. Nhìn lên dòng CUDA API để xem CPU làm gì vào lúc đó.</p></div>
-    <div class="sign"><strong><i style="background:#ff5c8a"></i>Ô sync dài</strong><p>CPU đang chờ GPU. Một lần chờ ở cuối đoạn đo là bình thường. Chờ ở mỗi vòng lặp thì nên xem lại code.</p></div>
-    <div class="sign"><strong><i style="background:#5a7aa8"></i>Lần đầu chậm</strong><p>Ô <code>cuLibraryLoadData</code> hoặc lần launch đầu rất dài: CUDA đang nạp code. Chạy warm-up trước đoạn bạn đo.</p></div>
   </div>
 </div></section>
 
-<section id="nvtx" class="band"><div class="wrap col">
-  <h2>Đặt tên cho đoạn code bằng NVTX</h2>
-  <p>Nếu không có NVTX, timeline chỉ có tên kernel. Bạn phải đoán dòng code nào gọi kernel đó. NVTX cho bạn đặt tên cho một đoạn code. File <code>profile_gemm.py</code> đã dùng NVTX:</p>
-  <div class="cmd"><div class="bar"><span>benchmarks/profile_gemm.py (một phần)</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>with torch.cuda.nvtx.range("measure"):
-    for _ in range(5):
-        with torch.cuda.nvtx.range("naive"):
-            gemm.naive(A, B, C, 0.5, -0.1)
-        with torch.cuda.nvtx.range("cublas"):
-            torch.addmm(C, A, B, beta=-0.1, alpha=0.5)
-    torch.cuda.synchronize()</code></pre></div>
-  <p>Mỗi khối <code>with</code> tạo một <span class="term">range</span>: một ô có tên trên dòng NVTX của timeline. Range <code>naive</code> nằm trong range <code>measure</code>, nên nsys vẽ nó ở dòng dưới.</p>
-
-  <h3>Đọc thời gian của mỗi range</h3>
-  <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>nsys stats --force-export=true -r nvtx_sum,nvtx_gpu_proj_sum reports/gemm.nsys-rep</code></pre></div>
-  <div class="scroll"><table class="nowrap">
-    <thead><tr><th>Range</th><th class="num">nvtx_sum<br>thời gian CPU (Avg)</th><th class="num">nvtx_gpu_proj_sum<br>thời gian GPU (Proj Avg)</th></tr></thead>
+<section id="b-ket-luan" class="band"><div class="wrap col">
+  <h2><span class="num">B6</span>7 kết luận và việc tiếp theo</h2>
+  <div class="scroll wide"><table class="stack">
+    <thead><tr><th>Kết luận</th><th>Bằng chứng trong báo cáo</th><th>Việc tiếp theo</th></tr></thead>
     <tbody>
-      <tr><td><code>naive</code></td><td class="num">37.6 µs</td><td class="num">13.27 ms</td></tr>
-      <tr><td><code>cublas</code></td><td class="num">35.9 µs</td><td class="num">0.171 ms</td></tr>
-      <tr><td><code>measure</code></td><td class="num">67.32 ms</td><td class="num">67.22 ms</td></tr>
+      <tr><td><b>1. Kernel là chỗ chậm.</b></td><td><code>naive_gemm</code> chiếm 99.2 % thời gian kernel. Nó chậm hơn kernel <code>sgemm</code> của cuBLAS 72 lần: 11.158 so với 0.1555 ms.</td><td>Dùng ncu để tìm lý do (lệnh ở dưới).</td></tr>
+      <tr><td><b>2. Hai lần profile lệch nhau 2 %.</b></td><td><code>Med</code> ngày 19/12 là 11.391 ms; ngày 23/12 là 11.158 ms. Code không đổi.</td><td>So 2 phiên bản kernel trong cùng một lần profile. Xem cả <code>Min</code>.</td></tr>
+      <tr><td><b>3. Warmup thiếu <code>.sum()</code>.</b></td><td><code>cuLibraryLoadData</code> 17.48 ms và một lần launch 5.37 ms nằm trong item_in_loop.</td><td>Thêm <code>.sum().item()</code> vào range warmup của <code>profile_gemm.py</code>.</td></tr>
+      <tr><td><b>4. Range measure là đoạn đo sạch.</b></td><td>GPU bận 99.8 %. Bảng lọc theo measure không có <code>cuLibraryLoadData</code> và chỉ có 1 sync.</td><td>Dùng <code>--filter-nvtx measure</code> khi bạn lấy số cho kernel.</td></tr>
+      <tr><td><b>5. <code>.item()</code> là sync ẩn, nhưng ở đây nó gần như không tốn gì.</b></td><td><code>cudaStreamSynchronize</code>: 5 lời gọi, 44.7 ms CPU đứng chờ. Mỗi vòng chỉ dài hơn kernel 0.03 ms.</td><td>Không cần sửa ở đây: CPU không có việc khác. Trong một vòng lặp thật, hãy giữ kết quả trên GPU và đọc một lần sau vòng lặp.</td></tr>
+      <tr><td><b>6. Chi phí cố định của op không đáng kể.</b></td><td>Mỗi lần gọi <code>gemm.naive</code>: CPU mất 26 µs trong 2 hàm CUDA, và <code>C.clone()</code> mất 4.8 µs trên GPU. Kernel dài 11,158 µs.</td><td>Sửa kernel, không sửa op.</td></tr>
+      <tr><td><b>7. Thời gian của cả chương trình không nói gì về kernel.</b></td><td>Chương trình dài 2,365.5 ms. GPU chỉ có việc trong 251.6 ms (10.6 %).</td><td>Không dùng <code>time python …</code> để so kernel.</td></tr>
     </tbody>
   </table></div>
-  <p><code>nvtx_sum</code> đo từ lúc CPU vào khối <code>with</code> tới lúc CPU ra khỏi khối đó. Trong range <code>naive</code>, CPU chỉ launch kernel rồi ra ngay, nên range chỉ dài 37.6 µs. <code>nvtx_gpu_proj_sum</code> đo trên GPU: từ lúc việc GPU đầu tiên của range bắt đầu tới lúc việc cuối cùng xong.</p>
-  <p>Range <code>measure</code> kết thúc bằng <code>torch.cuda.synchronize()</code>, nên CPU chờ GPU ngay trong range. Vì vậy, hai số của <code>measure</code> gần bằng nhau.</p>
-  <p class="take"><b>Quy tắc:</b> muốn biết GPU bận bao lâu cho một đoạn code, đọc <code>nvtx_gpu_proj_sum</code>, không đọc <code>nvtx_sum</code>.</p>
+
+  <h3>Lệnh cho việc tiếp theo</h3>
+  <p>Kết luận 1 dẫn tới ncu. Tham số đầu của <code>script/ncu.sh</code> là tên kernel, tham số thứ hai là tên báo cáo:</p>
+  <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>script/ncu.sh naive_gemm naive python benchmarks/profile_gemm.py</code></pre></div>
+  <p>Cách chạy nsys và các lỗi hay gặp nằm trong trang <a href="https://claude.ai/artifact/6WH5xqTr5jvCvjagfkiTfS">nsys cho người mới</a>. Các tùy chọn khác nằm trong trang <a href="https://claude.ai/artifact/4QGo8YNzA2A8uskrhbfZxS">Sổ tay nsys, nâng cao</a>.</p>
 </div></section>
 
-<section id="loi" class="band"><div class="wrap">
-  <h2>Lỗi người mới hay gặp</h2>
-  <div class="scroll"><table class="stack">
-    <thead><tr><th>Bạn thấy</th><th>Lý do</th><th>Cách sửa</th></tr></thead>
-    <tbody>
-      <tr><td>Timeline dài hàng chục giây. GPU chỉ chạy ở cuối. Báo cáo có tiến trình <code>nvcc</code>, <code>cc1plus</code>.</td><td><code>_ops.py</code> build lại extension lúc import, vì source đổi hoặc lệnh build đổi. Lệnh build đổi khi bạn chạy từ một shell chưa <code>conda activate cxx</code> (biến <code>CC</code> khác). Một lần profile như vậy trên máy này dài 31.1 s; GPU chỉ chạy trong 0.2 s.</td><td>Luôn <code>conda activate cxx</code>. Chạy chương trình một lần không có nsys, rồi mới profile.</td></tr>
-      <tr><td><code>nsys stats</code> in “Existing SQLite export found … File is older than input file” và không in bảng.</td><td>Bạn profile lại cùng tên. File <code>.sqlite</code> của lần trước vẫn còn, và nsys không tự tạo lại nó.</td><td>Thêm <code>--force-export=true</code>, hoặc xóa <code>reports/&lt;tên&gt;.sqlite</code>.</td></tr>
-      <tr><td>Range NVTX ngắn hơn kernel bên trong rất nhiều.</td><td><code>nvtx_sum</code> đo thời gian trên CPU.</td><td>Đọc <code>nvtx_gpu_proj_sum</code>.</td></tr>
-      <tr><td>Lần đầu gọi một hàm rất chậm.</td><td>CUDA nạp code của kernel ở lần dùng đầu. Ví dụ: lần đầu gọi <code>torch.addmm</code> làm GPU rảnh 71.1 ms.</td><td>Chạy warm-up trước. Chỉ đọc số của các lần chạy sau.</td></tr>
-      <tr><td>Cùng một kernel, mỗi lần profile cho một số khác: <code>naive_gemm</code> trung bình 11.3 ms ở một lần, 12.9 ms ở lần sau.</td><td>Xung nhịp (clock) của GPU thay đổi theo nhiệt độ và tải. Chương trình khác (trình duyệt, VS Code) cũng có thể dùng GPU.</td><td>So sánh 2 kernel trong cùng một lần chạy. Chạy 2 hoặc 3 lần trước khi kết luận.</td></tr>
-      <tr><td>WARNING “does not allow enabling CPU profiling”.</td><td>Máy đặt <code>perf_event_paranoid = 4</code>, nên nsys không lấy mẫu CPU được.</td><td>Bỏ qua: nsys vẫn ghi đủ CUDA API, kernel và NVTX. Nếu cần lấy mẫu CPU, bạn chạy <code>sudo sysctl -w kernel.perf_event_paranoid=2</code> (mất khi khởi động lại), rồi kiểm tra bằng <code>nsys status -e</code>.</td></tr>
-      <tr><td>Mọi kernel chậm hơn nhiều so với benchmark.</td><td>Bạn profile bản debug (<code>-G</code>), ví dụ khi đặt <code>SUPERCUDA_BUILD=debug</code>.</td><td>Profile bản release (mặc định).</td></tr>
-    </tbody>
-  </table></div>
-</div></section>
-
-<section id="tiep" class="band"><div class="wrap">
-  <h2>Bước tiếp theo, khi bạn đã quen</h2>
-  <div class="cards">
-    <div class="card">
-      <h3>Tìm vì sao naive_gemm chậm (ncu)</h3>
-      <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>script/ncu.sh naive_gemm naive python benchmarks/profile_gemm.py
-ncu-ui reports/naive.ncu-repz</code></pre></div>
-      <p>ncu bỏ qua 3 lần chạy đầu của <code>naive_gemm</code> và đo lần thứ 4. ncu 2026.3 ghi file đuôi <code>.ncu-repz</code>, không phải <code>.ncu-rep</code> như chú thích trong <code>script/ncu.sh</code>.</p>
-    </div>
-    <div class="card">
-      <h3>Chỉ ghi một đoạn code</h3>
-      <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>script/nsys.sh measure -c nvtx -p measure -e NSYS_NVTX_PROFILER_REGISTER_ONLY=0 --capture-range-end=stop python benchmarks/profile_gemm.py</code></pre></div>
-      <p>nsys chỉ ghi range <code>measure</code>: báo cáo có 5 <code>naive_gemm</code> và 5 <code>Kernel2</code>, không có phần import. Nếu thiếu <code>-e NSYS_NVTX_PROFILER_REGISTER_ONLY=0</code>, nsys không tạo báo cáo nào.</p>
-    </div>
-    <div class="card">
-      <h3>Để nsys tự tìm vấn đề</h3>
-      <div class="cmd"><div class="bar"><span>Terminal</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>nsys analyze -r cuda_api_sync,gpu_time_util reports/gemm.nsys-rep</code></pre></div>
-      <p><code>cuda_api_sync</code> liệt kê từng lần CPU chờ GPU. <code>gpu_time_util</code> liệt kê các vùng GPU bận dưới 50 %. Trên báo cáo này, nó tìm thấy vùng warm-up: 66.6 ms, GPU bận 0 %.</p>
-    </div>
-    <div class="card">
-      <h3>NVTX trong C++</h3>
-      <div class="cmd"><div class="bar"><span>C++</span><button class="copy" type="button" data-copy>Chép</button></div><pre><code>#include &lt;nvtx3/nvToolsExt.h&gt;
-
-nvtxRangePushA("naive");
-naive_gemm&lt;&lt;&lt;grid, block&gt;&gt;&gt;(...);
-nvtxRangePop();</code></pre></div>
-      <p>Env <code>cxx</code> chưa có header này. Bạn tự chạy lệnh cài: <code>conda install -n cxx -c conda-forge cuda-nvtx-dev=13.4.92</code>.</p>
-    </div>
-  </div>
-  <p style="margin-top:22px">Các tùy chọn khác (chỉ ghi giữa <code>cudaProfilerStart</code> và <code>Stop</code>, GPU metrics, range cho từng op của PyTorch, profile trên A10, xuất CSV) nằm trong trang <a href="https://claude.ai/artifact/4QGo8YNzA2A8uskrhbfZxS">Sổ tay nsys — nâng cao</a>.</p>
-</div></section>
-
-<section id="lenh" class="band"><div class="wrap">
-  <h2>Bảng lệnh</h2>
-  <div class="scroll"><table class="stack">
-    <thead><tr><th>Việc</th><th>Lệnh</th><th></th></tr></thead>
-    <tbody>
-      <tr><td>Chạy một lần trước (để build xong)</td><td><code>python benchmarks/profile_gemm.py</code></td><td><button class="copy" type="button" data-copy>Chép</button></td></tr>
-      <tr><td>Profile cả chương trình</td><td><code>script/nsys.sh gemm python benchmarks/profile_gemm.py</code></td><td><button class="copy" type="button" data-copy>Chép</button></td></tr>
-      <tr><td>Kernel và hàm CUDA tốn thời gian nhất</td><td><code>nsys stats --force-export=true -r cuda_gpu_kern_sum:base,cuda_api_sum reports/gemm.nsys-rep</code></td><td><button class="copy" type="button" data-copy>Chép</button></td></tr>
-      <tr><td>Thời gian CPU và GPU của mỗi range NVTX</td><td><code>nsys stats --force-export=true -r nvtx_sum,nvtx_gpu_proj_sum reports/gemm.nsys-rep</code></td><td><button class="copy" type="button" data-copy>Chép</button></td></tr>
-      <tr><td>Mở timeline</td><td><code>nsys-ui reports/gemm.nsys-rep</code></td><td><button class="copy" type="button" data-copy>Chép</button></td></tr>
-      <tr><td>Profile chương trình khác</td><td><code>script/nsys.sh &lt;tên&gt; &lt;lệnh chạy chương trình&gt;</code></td><td><button class="copy" type="button" data-copy>Chép</button></td></tr>
-    </tbody>
-  </table></div>
+<section id="kiem-tra" class="band"><div class="wrap col">
+  <h2>Tự kiểm tra</h2>
+  <p>Trả lời trước, rồi mở đáp án.</p>
+  <details><summary>1. Bảng kernel có 25 lần chạy (11 + 6 + 5 + 3). Bảng CUDA API chỉ có 19 lần <code>cudaLaunchKernel</code>. 6 lần launch còn lại ở đâu?</summary><div><p>Ở dòng <code>cuLaunchKernel</code>, 6 lần. cuBLAS launch <code>Kernel2</code> bằng hàm của driver, không dùng <code>cudaLaunchKernel</code>. 19 + 6 = 25.</p></div></details>
+  <details><summary>2. <code>naive_gemm</code> chiếm 99.2 %. Kernel này có dùng 99.2 % thời gian của chương trình không?</summary><div><p>Không (quy tắc 1). 99.2 % là phần của nó trong 123.7 ms thời gian kernel. Chương trình dài 2,365.5 ms, nên <code>naive_gemm</code> (122.7 ms) là 5.2 % của chương trình. Phần lớn thời gian còn lại là Python khởi động, import và khởi tạo CUDA.</p></div></details>
+  <details><summary>3. <code>cudaDeviceSynchronize</code> có <code>Avg</code> 18.76 ms và <code>Med</code> 6.5 µs. Số nào mô tả một lời gọi?</summary><div><p>Không số nào mô tả cả 3 lời gọi (quy tắc 4). Hai lời gọi dài 6.5 µs và 2.2 µs, vì GPU đã rảnh. Một lời gọi dài 56.28 ms, vì GPU còn 10 kernel. <code>Avg</code> là trung bình của 3 số rất khác nhau.</p></div></details>
+  <details><summary>4. Range <code>naive</code> trong <code>nvtx_sum</code> dài 41.0 µs. Kernel <code>naive_gemm</code> dài 11.16 ms. Vì sao range ngắn hơn kernel bên trong nó?</summary><div><p><code>nvtx_sum</code> đo trên CPU (quy tắc 8). Trong range, CPU chỉ gửi một lệnh copy và một kernel, rồi ra khỏi khối <code>with</code>. Kernel chạy trên GPU sau đó. Đọc thời gian GPU của range ở bảng <code>nvtx_gpu_proj_sum</code>: 11.165 ms.</p></div></details>
+  <details><summary>5. Vòng lặp của item_in_loop không có chữ <code>synchronize</code>. Vì sao bảng có 5 lần <code>cudaStreamSynchronize</code>?</summary><div><p><code>.item()</code> trả về một số Python. Số đó nằm trên GPU và chỉ có sau khi <code>naive_gemm</code> và <code>.sum()</code> chạy xong. Vì vậy PyTorch phải chờ GPU: nó gọi <code>cudaStreamSynchronize</code>, một lần cho mỗi vòng lặp (quy tắc 6).</p></div></details>
+  <details><summary>6. Bảng <code>nvtx_gpu_proj_sum</code> ghi 105.59 ms cho warmup. GPU có bận 105.59 ms không?</summary><div><p>Không (quy tắc 8). 105.59 ms là khoảng từ việc GPU đầu tiên tới việc GPU cuối cùng của range. Trong khoảng đó, GPU chỉ bận 11.32 ms: một <code>naive_gemm</code> (11.157 ms), một <code>Kernel2</code> và 3 việc nhỏ. Phần còn lại, CPU nạp code của cuBLAS và GPU rảnh.</p></div></details>
+  <details><summary>7. item_in_loop dài hơn measure 23.1 ms. Lỗi có phải của <code>.item()</code> không?</summary><div><p>Không. Gần hết phần dài thêm nằm ở vòng 1: CPU nạp code của <code>reduce_kernel</code> (17.48 ms) và launch nó lần đầu (5.37 ms), vì warmup không gọi <code>.sum()</code> (quy tắc 7). Từ vòng 2, mỗi vòng dài 11.19 ms, gần bằng một lần <code>naive_gemm</code>.</p></div></details>
 </div></section>
 </main>
 
 <script>
 {
-const T = {"nvtx":[[1525.9404,83.6905,"warmup"],[1609.6471,67.3195,"measure"],[1609.652,0.1058,"naive"],[1609.761,0.0693,"cublas"],[1609.8337,0.0239,"naive"],[1609.8596,0.0298,"cublas"],[1609.8918,0.0219,"naive"],[1609.9156,0.0268,"cublas"],[1609.9444,0.0184,"naive"],[1609.9643,0.028,"cublas"],[1609.9943,0.0178,"naive"],[1610.0134,0.0255,"cublas"],[1676.9762,70.7443,"item_in_loop"]],"api":[[1524.4928,0.0688,"cudaMalloc",172],[1524.6477,0.7391,"cuLibraryLoadData",190],[1525.3924,0.4062,"cudaLaunchKernel",193],[1525.8497,0.0049,"cudaLaunchKernel",218],[1525.8629,0.0031,"cudaLaunchKernel",243],[1526.1188,0.0151,"cudaMemcpyAsync",256],[1526.1466,0.054,"cuLibraryLoadData",261],[1526.2027,0.0453,"cudaLaunchKernel",264],[1526.3574,0.0076,"cudaMemcpyAsync",274],[1526.3883,0.0637,"cudaMalloc",284],[1526.8926,0.016,"cudaFree",846],[1538.7261,0.0641,"cudaMalloc",1442],[1538.7987,0.0018,"cudaMalloc",1451],[1538.8053,0.0477,"cudaMalloc",1460],[1540.8183,2.2213,"cuLibraryLoadData",1468],[1550.3395,17.1657,"cuLibraryLoadData",1471],[1574.5204,12.5333,"cuLibraryLoadData",1474],[1595.1636,13.7264,"cuLibraryLoadData",1477],[1609.4314,0.0114,"cudaMemsetAsync",1565],[1609.4435,0.02,"cuLaunchKernel",1566],[1609.5608,0.0607,"cudaDeviceSynchronize",1572],[1609.7134,0.0205,"cudaMemcpyAsync",1583],[1609.7425,0.0064,"cudaLaunchKernel",1589],[1609.7825,0.0047,"cudaMemcpyAsync",1599],[1609.8165,0.0035,"cudaMemsetAsync",1620],[1609.8202,0.0058,"cuLaunchKernel",1621],[1609.8436,0.0049,"cudaMemcpyAsync",1634],[1609.8504,0.0033,"cudaLaunchKernel",1640],[1609.8651,0.0035,"cudaMemcpyAsync",1650],[1609.8801,0.0025,"cudaMemsetAsync",1671],[1609.8828,0.0032,"cuLaunchKernel",1672],[1609.8996,0.0058,"cudaMemcpyAsync",1685],[1609.9072,0.0029,"cudaLaunchKernel",1691],[1609.9205,0.0033,"cudaMemcpyAsync",1701],[1609.934,0.0022,"cudaMemsetAsync",1722],[1609.9363,0.0029,"cuLaunchKernel",1723],[1609.9516,0.0042,"cudaMemcpyAsync",1736],[1609.9574,0.0026,"cudaLaunchKernel",1742],[1609.969,0.0032,"cudaMemcpyAsync",1752],[1609.9823,0.0041,"cudaMemsetAsync",1773],[1609.9866,0.0027,"cuLaunchKernel",1774],[1610.001,0.0037,"cudaMemcpyAsync",1787],[1610.0065,0.0026,"cudaLaunchKernel",1793],[1610.018,0.0031,"cudaMemcpyAsync",1803],[1610.0309,0.0021,"cudaMemsetAsync",1824],[1610.0331,0.0026,"cuLaunchKernel",1825],[1610.0511,66.9078,"cudaDeviceSynchronize",1831],[1677.0056,0.0191,"cudaMemcpyAsync",1842],[1677.0284,0.0061,"cudaLaunchKernel",1848],[1677.1004,0.1105,"cudaMalloc",1858],[1677.2559,0.0057,"cudaMemsetAsync",1867],[1677.2696,9.9336,"cuLibraryLoadData",1869],[1687.2091,7.4588,"cudaLaunchKernel",1872],[1694.7466,1.0165,"cudaHostAlloc",1880],[1695.7707,0.0131,"cudaMemcpyAsync",1884],[1695.7846,0.0108,"cudaStreamSynchronize",1885],[1695.8469,0.0089,"cudaMemcpyAsync",1897],[1695.8599,0.0067,"cudaLaunchKernel",1903],[1695.8926,0.0048,"cudaMemsetAsync",1918],[1695.8989,0.0039,"cudaLaunchKernel",1921],[1695.9097,0.0034,"cudaMemcpyAsync",1927],[1695.9134,12.697,"cudaStreamSynchronize",1928],[1708.6277,0.0071,"cudaMemcpyAsync",1940],[1708.6371,0.0044,"cudaLaunchKernel",1946],[1708.6523,0.005,"cudaMemsetAsync",1961],[1708.6584,0.0033,"cudaLaunchKernel",1964],[1708.6665,0.0031,"cudaMemcpyAsync",1970],[1708.6699,12.7358,"cudaStreamSynchronize",1971],[1721.4196,0.0061,"cudaMemcpyAsync",1983],[1721.4277,0.0036,"cudaLaunchKernel",1989],[1721.4409,0.003,"cudaMemsetAsync",2004],[1721.4448,0.0029,"cudaLaunchKernel",2007],[1721.4524,0.003,"cudaMemcpyAsync",2013],[1721.4557,12.9018,"cudaStreamSynchronize",2014],[1734.371,0.0061,"cudaMemcpyAsync",2026],[1734.3792,0.0037,"cudaLaunchKernel",2032],[1734.3922,0.0046,"cudaMemsetAsync",2047],[1734.3977,0.0032,"cudaLaunchKernel",2050],[1734.4052,0.0029,"cudaMemcpyAsync",2056],[1734.4083,13.3033,"cudaStreamSynchronize",2057]],"gpu":[[1525.7937,0.0076,"randn kernel",193],[1525.8556,0.0074,"randn kernel",218],[1525.8673,0.0073,"randn kernel",243],[1526.1338,0.0045,"memcpy DtoD",256],[1526.2476,12.4035,"naive_gemm",264],[1538.6523,0.011,"memcpy DtoD",274],[1609.444,0.0006,"memset",1565],[1609.4599,0.1592,"cuBLAS Kernel2",1566],[1609.7342,0.011,"memcpy DtoD",1583],[1609.7491,13.4402,"naive_gemm",1589],[1623.1901,0.011,"memcpy DtoD",1599],[1623.2019,0.0003,"memset",1620],[1623.2032,0.1574,"cuBLAS Kernel2",1621],[1623.3608,0.0046,"memcpy DtoD",1634],[1623.3657,12.965,"naive_gemm",1640],[1636.3316,0.0111,"memcpy DtoD",1650],[1636.345,0.0003,"memset",1671],[1636.3461,0.157,"cuBLAS Kernel2",1672],[1636.5033,0.0047,"memcpy DtoD",1685],[1636.5082,13.3725,"naive_gemm",1691],[1649.8816,0.011,"memcpy DtoD",1701],[1649.8946,0.0003,"memset",1722],[1649.8956,0.1572,"cuBLAS Kernel2",1723],[1650.0531,0.0048,"memcpy DtoD",1736],[1650.0581,12.7185,"naive_gemm",1742],[1662.7775,0.0113,"memcpy DtoD",1752],[1662.7909,0.0003,"memset",1773],[1662.7919,0.1564,"cuBLAS Kernel2",1774],[1662.9485,0.0046,"memcpy DtoD",1787],[1662.9534,13.8315,"naive_gemm",1793],[1676.7858,0.0108,"memcpy DtoD",1803],[1676.7972,0.0003,"memset",1824],[1676.7982,0.1567,"cuBLAS Kernel2",1825],[1677.0263,0.0047,"memcpy DtoD",1842],[1677.0349,12.439,"naive_gemm",1848],[1689.4753,0.0006,"memset",1867],[1694.6645,0.0145,"reduce_kernel (sum)",1872],[1695.7905,0.0015,"memcpy DtoH",1884],[1695.9204,0.0111,"memcpy DtoD",1897],[1695.9317,12.6578,"naive_gemm",1903],[1708.5914,0.0003,"memset",1918],[1708.5924,0.0107,"reduce_kernel (sum)",1921],[1708.607,0.0008,"memcpy DtoH",1927],[1708.6393,0.0122,"memcpy DtoD",1940],[1708.6517,12.7261,"naive_gemm",1946],[1721.3802,0.0003,"memset",1961],[1721.3811,0.0108,"reduce_kernel (sum)",1964],[1721.3948,0.0005,"memcpy DtoH",1970],[1721.4297,0.0109,"memcpy DtoD",1983],[1721.4408,12.8954,"naive_gemm",1989],[1734.3379,0.0003,"memset",2004],[1734.3389,0.0105,"reduce_kernel (sum)",2007],[1734.3504,0.0005,"memcpy DtoH",2013],[1734.7318,0.0109,"memcpy DtoD",2026],[1734.743,12.9486,"naive_gemm",2032],[1747.6939,0.0003,"memset",2047],[1747.6949,0.0118,"reduce_kernel (sum)",2050],[1747.7085,0.0006,"memcpy DtoH",2056]]};
-const PH = [[0, 800, "khởi động Python, import torch"], [800, 590, "import gemm"], [1390, 135.9, "khởi tạo CUDA, tạo A, B, C"], [1525.9, 221.8, "phần đo: 3 range NVTX"], [1747.7, 408.4, "chương trình thoát"]];
-const VIEWS = {all: [0, 2156.1], gpu: [1515, 1758], warm: [1522, 1613], launch: [1609.6, 1610.1], item: [1675, 1750]};
+const T = {"nvtx":[[1636.675,114.5272,"warmup"],[1751.2191,56.7308,"measure"],[1751.2239,0.1053,"naive"],[1751.3329,0.0743,"cublas"],[1751.4111,0.0275,"naive"],[1751.4411,0.0344,"cublas"],[1751.4784,0.022,"naive"],[1751.5026,0.0329,"cublas"],[1751.5378,0.0277,"naive"],[1751.5676,0.0327,"cublas"],[1751.6026,0.0226,"naive"],[1751.6269,0.0305,"cublas"],[1807.9551,79.8192,"item_in_loop"]],"api":[[1618.3545,0.1028,"cudaMalloc",172],[1627.6068,7.8704,"cuLibraryLoadData",190],[1635.6241,0.4856,"cudaLaunchKernel",193],[1636.3637,0.0074,"cudaLaunchKernel",218],[1636.3819,0.0036,"cudaLaunchKernel",243],[1645.3729,0.0219,"cudaMemcpyAsync",256],[1645.8332,0.076,"cuLibraryLoadData",261],[1645.9118,0.054,"cudaLaunchKernel",264],[1654.8809,0.0149,"cudaMemcpyAsync",274],[1656.874,0.0831,"cudaMalloc",284],[1659.8173,0.2458,"cudaFree",846],[1663.847,0.2069,"cuStreamGetGreenCtx",1438],[1665.2693,0.0724,"cudaMalloc",1442],[1665.3425,0.1687,"cudaEventCreateWithFlags",1443],[1665.5163,0.0025,"cudaMalloc",1451],[1665.522,0.0619,"cudaMalloc",1460],[1676.3221,3.3986,"cuLibraryLoadData",1468],[1687.673,17.8255,"cuLibraryLoadData",1471],[1713.4845,12.4191,"cuLibraryLoadData",1474],[1734.0908,11.8995,"cuLibraryLoadData",1477],[1750.4169,0.2375,"cuKernelGetFunction",1561],[1750.7917,0.0115,"cudaMemsetAsync",1565],[1750.8039,0.0204,"cuLaunchKernel",1566],[1751.1853,0.0065,"cudaDeviceSynchronize",1572],[1751.2876,0.0177,"cudaMemcpyAsync",1583],[1751.3119,0.0078,"cudaLaunchKernel",1589],[1751.3552,0.0057,"cudaMemcpyAsync",1599],[1751.3926,0.0045,"cudaMemsetAsync",1620],[1751.3974,0.0045,"cuLaunchKernel",1621],[1751.4233,0.0053,"cudaMemcpyAsync",1634],[1751.4308,0.0037,"cudaLaunchKernel",1640],[1751.4475,0.0039,"cudaMemcpyAsync",1650],[1751.4648,0.003,"cudaMemsetAsync",1671],[1751.468,0.0035,"cuLaunchKernel",1672],[1751.4871,0.0045,"cudaMemcpyAsync",1685],[1751.4937,0.0032,"cudaLaunchKernel",1691],[1751.5083,0.0053,"cudaMemcpyAsync",1701],[1751.5257,0.0026,"cudaMemsetAsync",1722],[1751.5285,0.0033,"cuLaunchKernel",1723],[1751.546,0.0101,"cudaMemcpyAsync",1736],[1751.5583,0.0036,"cudaLaunchKernel",1742],[1751.5738,0.0036,"cudaMemcpyAsync",1752],[1751.5903,0.0028,"cudaMemsetAsync",1773],[1751.5933,0.0034,"cuLaunchKernel",1774],[1751.6108,0.0061,"cudaMemcpyAsync",1787],[1751.619,0.003,"cudaLaunchKernel",1793],[1751.6326,0.0036,"cudaMemcpyAsync",1803],[1751.6482,0.0025,"cudaMemsetAsync",1824],[1751.6508,0.0031,"cuLaunchKernel",1825],[1751.6714,56.2763,"cudaDeviceSynchronize",1831],[1807.9688,0.0081,"cudaMemcpyAsync",1842],[1807.9792,0.004,"cudaLaunchKernel",1848],[1813.337,0.1467,"cudaMalloc",1858],[1817.9259,0.0067,"cudaMemsetAsync",1867],[1817.9449,17.4814,"cuLibraryLoadData",1869],[1835.4309,5.3689,"cudaLaunchKernel",1872],[1841.9639,0.8143,"cudaHostAlloc",1880],[1842.7842,0.009,"cudaMemcpyAsync",1884],[1842.794,0.1578,"cudaStreamSynchronize",1885],[1842.9806,0.011,"cudaMemcpyAsync",1897],[1842.9944,0.0058,"cudaLaunchKernel",1903],[1843.0177,0.0038,"cudaMemsetAsync",1918],[1843.0227,0.0041,"cudaLaunchKernel",1921],[1843.0326,0.0037,"cudaMemcpyAsync",1927],[1843.0366,11.1361,"cudaStreamSynchronize",1928],[1854.1835,0.0052,"cudaMemcpyAsync",1940],[1854.1903,0.0035,"cudaLaunchKernel",1946],[1854.2027,0.0027,"cudaMemsetAsync",1961],[1854.2063,0.0032,"cudaLaunchKernel",1964],[1854.2138,0.0028,"cudaMemcpyAsync",1970],[1854.2168,11.1488,"cudaStreamSynchronize",1971],[1865.3745,0.0042,"cudaMemcpyAsync",1983],[1865.3803,0.0048,"cudaLaunchKernel",1989],[1865.3927,0.0023,"cudaMemsetAsync",2004],[1865.396,0.0027,"cudaLaunchKernel",2007],[1865.4024,0.0025,"cudaMemcpyAsync",2013],[1865.4051,11.1509,"cudaStreamSynchronize",2014],[1876.5671,0.0042,"cudaMemcpyAsync",2026],[1876.573,0.0033,"cudaLaunchKernel",2032],[1876.5843,0.0025,"cudaMemsetAsync",2047],[1876.5876,0.0026,"cudaLaunchKernel",2050],[1876.5941,0.0026,"cudaMemcpyAsync",2056],[1876.597,11.1504,"cudaStreamSynchronize",2057],[1887.7682,0.0022,"cudaDeviceSynchronize",2062]],"gpu":[[1636.1049,0.0076,"randn kernel",193],[1636.3714,0.0073,"randn kernel",218],[1636.387,0.0073,"randn kernel",243],[1645.3912,0.0052,"memcpy DtoD",256],[1645.9647,11.1573,"naive_gemm",264],[1657.1222,0.0049,"memcpy DtoD",274],[1750.8043,0.0004,"memset",1565],[1750.8204,0.1559,"Kernel2 (cuBLAS)",1566],[1751.3052,0.0048,"memcpy DtoD",1583],[1751.319,11.1581,"naive_gemm",1589],[1762.4773,0.0047,"memcpy DtoD",1599],[1762.4841,0.0014,"memset",1620],[1762.4861,0.1547,"Kernel2 (cuBLAS)",1621],[1762.6411,0.0048,"memcpy DtoD",1634],[1762.6461,11.1586,"naive_gemm",1640],[1773.8049,0.0047,"memcpy DtoD",1650],[1773.8105,0.0003,"memset",1671],[1773.8114,0.1549,"Kernel2 (cuBLAS)",1672],[1773.9665,0.0047,"memcpy DtoD",1685],[1773.9715,11.1586,"naive_gemm",1691],[1785.1303,0.0047,"memcpy DtoD",1701],[1785.136,0.0003,"memset",1722],[1785.1369,0.1552,"Kernel2 (cuBLAS)",1723],[1785.2923,0.0048,"memcpy DtoD",1736],[1785.2973,11.1583,"naive_gemm",1742],[1796.4559,0.0046,"memcpy DtoD",1752],[1796.4625,0.0003,"memset",1773],[1796.4634,0.1557,"Kernel2 (cuBLAS)",1774],[1796.6193,0.0048,"memcpy DtoD",1787],[1796.6244,11.1586,"naive_gemm",1793],[1807.7832,0.0047,"memcpy DtoD",1803],[1807.789,0.0003,"memset",1824],[1807.7899,0.1561,"Kernel2 (cuBLAS)",1825],[1807.9779,0.0048,"memcpy DtoD",1842],[1807.9841,11.1581,"naive_gemm",1848],[1819.1441,0.0004,"memset",1867],[1840.799,0.0057,"reduce_kernel (.sum)",1872],[1842.7955,0.0013,"memcpy DtoH",1884],[1842.991,0.0053,"memcpy DtoD",1897],[1843.0007,11.159,"naive_gemm",1903],[1854.1619,0.0006,"memset",1918],[1854.1631,0.0049,"reduce_kernel (.sum)",1921],[1854.1704,0.0004,"memcpy DtoH",1927],[1854.1902,0.0048,"memcpy DtoD",1940],[1854.1958,11.1564,"naive_gemm",1946],[1865.3542,0.0006,"memset",1961],[1865.3555,0.0049,"reduce_kernel (.sum)",1964],[1865.3637,0.0004,"memcpy DtoH",1970],[1865.3804,0.0047,"memcpy DtoD",1983],[1865.3868,11.1576,"naive_gemm",1989],[1876.5455,0.0007,"memset",2004],[1876.5468,0.005,"reduce_kernel (.sum)",2007],[1876.554,0.0004,"memcpy DtoH",2013],[1876.573,0.0048,"memcpy DtoD",2026],[1876.5781,11.1577,"naive_gemm",2032],[1887.7378,0.0006,"memset",2047],[1887.7391,0.005,"reduce_kernel (.sum)",2050],[1887.7453,0.0004,"memcpy DtoH",2056]]};
+const PH = [[0, 1618.35, "Python khởi động, import torch và gemm, khởi tạo CUDA"], [1618.35, 18.33, "tạo A, B, C"], [1636.68, 251.09, "3 range NVTX"], [1887.77, 477.73, "chương trình thoát"]];
+const VIEWS = {all: [0, 2365.5], gpu: [1612, 1895], warm: [1616, 1755], launch: [1751.17, 1751.75], item: [1805, 1890]};
 const STORY = {
-  all: "<b>Cả chương trình dài 2.16 s</b>, nhưng GPU chỉ làm việc từ 1.53 s tới 1.75 s, tức khoảng 0.22 s. Trước đó, Python khởi động, import torch và import gemm. Sau đó, chương trình thoát. Đây là hình đầu tiên bạn thấy trong nsys-ui: phần lớn timeline không có việc GPU, nên bạn phải phóng to.",
-  gpu: "<b>Phóng to vào 0.22 s có việc GPU.</b> Ba range NVTX chia đoạn này thành 3 phần: warmup, measure, item_in_loop. Dòng GPU gần như kín trong measure và item_in_loop. Trong warmup có một khoảng trống lớn.",
-  warm: "<b>Range warmup dài 83.7 ms, nhưng GPU chỉ bận 12.6 ms.</b> Trong 71.1 ms còn lại, GPU rảnh, vì CPU đang khởi tạo cuBLAS ở lần đầu gọi torch.addmm. Riêng 4 ô cuLibraryLoadData (CPU nạp code của cuBLAS) đã dài 45.7 ms. Vì vậy, luôn chạy warm-up trước đoạn bạn đo.",
-  launch: "<b>Phóng to 0.5 ms đầu của measure.</b> CPU gửi 10 kernel trong 0.39 ms; mỗi ô launch chỉ dài 2.6 tới 6.4 µs. Sau đó CPU gọi cudaDeviceSynchronize và chờ 66.9 ms. Trên dòng GPU, naive_gemm đầu tiên bắt đầu chạy; 9 kernel còn lại đợi trong hàng đợi. Bấm vào một ô launch để thấy kernel của nó.",
-  item: "<b>Từ vòng thứ 2, mỗi vòng có một ô sync màu hồng dài 12.7 tới 13.3 ms.</b> Đó là .item(): CPU phải chờ naive_gemm và .sum() chạy xong mới có số. Dòng code không có chữ synchronize, nhưng CPU vẫn chờ. Vòng đầu khác: CPU nạp code của reduce_kernel (9.9 ms) và launch nó lần đầu (7.5 ms). Trong lúc đó, GPU rảnh khoảng 7 ms."
+  all: "<b>Cả lần ghi dài 2.37 s. GPU chỉ có việc trong 0.25 s</b>, từ 1.636 s tới 1.888 s. Trước đó, Python khởi động, import torch, import gemm và khởi tạo CUDA. Bảng kernel và bảng CUDA API gần như chỉ nói về 0.25 s này. Vì vậy 99.2 % trong bảng kernel không phải là 99.2 % của chương trình.",
+  gpu: "<b>Ba range NVTX chia đoạn này thành 3 phần:</b> warmup (114.5 ms), measure (56.7 ms) và item_in_loop (79.8 ms). Đó là 3 dòng đầu của bảng nvtx_sum. Dòng GPU kín trong measure. Trong warmup có một khoảng trống lớn, và đầu item_in_loop có một khoảng trống nhỏ hơn: GPU rảnh.",
+  warm: "<b>Đây là dòng cuLibraryLoadData của bảng CUDA API: 6 trong 7 lời gọi nằm ở đây.</b> Range warmup dài 114.5 ms, nhưng GPU chỉ bận 11.3 ms. 4 ô nạp code dài (3.4, 17.8, 12.4 và 11.9 ms) thuộc lần gọi torch.addmm đầu tiên: CPU nạp code của cuBLAS. Warm-up trả chi phí này một lần, ở ngoài đoạn đo.",
+  launch: "<b>Đây là dòng cudaLaunchKernel: Med 3.7 µs.</b> Trong 0.45 ms đầu của measure, CPU gửi 10 kernel. Mỗi ô launch dài từ 3.0 tới 7.8 µs. Sau đó CPU gọi cudaDeviceSynchronize và chờ 56.28 ms: đó là Max của dòng này trong bảng. GPU chạy 10 kernel lần lượt; naive_gemm thứ 5 nằm 45.0 ms trong hàng đợi. Bấm vào một ô launch để thấy việc GPU của nó.",
+  item: "<b>Đây là 5 lời gọi cudaStreamSynchronize, và lời gọi cuLibraryLoadData thứ 7.</b> Từ vòng 2, mỗi vòng có một ô chờ dài từ 11.14 tới 11.15 ms, bằng một lần naive_gemm. Vòng đầu khác: CPU nạp code của reduce_kernel (17.5 ms), rồi launch nó lần đầu (5.4 ms). GPU rảnh 21.7 ms trong lúc đó. Đây là lý do item_in_loop dài hơn measure."
 };
 const NESTED = new Set(["naive", "cublas"]);
-const ALIAS = {cudaStreamSynchronize: "sync", cudaDeviceSynchronize: "sync", cuLibraryLoadData: "load", cudaLaunchKernel: "launch", cuLaunchKernel: "launch", naive_gemm: "naive", "cuBLAS Kernel2": "cuBLAS", item_in_loop: "item", measure: "meas.", "khởi động Python, import torch": "import torch", "import gemm": "gemm", "khởi tạo CUDA, tạo A, B, C": "CUDA", "phần đo: 3 range NVTX": "đo", "chương trình thoát": "thoát"};
-const HINT = {phase: "pha của chương trình (ước lượng)", sync: "CPU đứng chờ GPU", load: "CPU nạp code của kernel ở lần dùng đầu", call: "CPU gọi hàm CUDA rồi đi tiếp", kern: "kernel chạy trên GPU", copy: "copy hoặc memset trên GPU", nvtx: "range NVTX, đo trên CPU"};
-const LANE = ["Python (ước lượng)", "NVTX (CPU)", "NVTX (CPU)", "CUDA API (CPU)", "GPU"];
+const ALIAS = {cudaStreamSynchronize: "sync", cudaDeviceSynchronize: "sync", cuLibraryLoadData: "load", cudaLaunchKernel: "launch", cuLaunchKernel: "launch", naive_gemm: "naive", "Kernel2 (cuBLAS)": "cuBLAS", "reduce_kernel (.sum)": "sum", item_in_loop: "item", measure: "meas.", "Python khởi động, import torch và gemm, khởi tạo CUDA": "Python, import", "3 range NVTX": "NVTX", "chương trình thoát": "thoát"};
+const HINT = {phase: "một phần của chương trình", sync: "CPU đứng chờ GPU", load: "CPU nạp code của kernel ở lần dùng đầu", call: "CPU gọi hàm CUDA rồi đi tiếp", kern: "kernel chạy trên GPU", copy: "copy hoặc memset trên GPU", nvtx: "range NVTX, đo trên CPU"};
+const LANE = ["Chương trình", "NVTX (CPU)", "NVTX (CPU)", "CUDA API (CPU)", "GPU"];
 const ev = [];
 PH.forEach(([s, d, n]) => ev.push({lane: 0, s, d, n, k: "phase", c: null}));
 T.nvtx.forEach(([s, d, n]) => ev.push({lane: NESTED.has(n) ? 2 : 1, s, d, n, k: "nvtx", c: null}));
@@ -511,14 +827,14 @@ const niceStep = (span, n) => { const raw = span / n, p = Math.pow(10, Math.floo
 const draw = () => {
   const W = fig.clientWidth, H = fig.clientHeight;
   if (!W || !H) return;
-  const narrow = W < 520, L = narrow ? 50 : 84, R = 16, top = 6, axisH = 28, gap = 7;
+  const narrow = W < 520, L = narrow ? 50 : 100, R = 16, top = 6, axisH = 28, gap = 7;
   const ratio = [0.9, 0.9, 0.65, 1, 1], total = ratio.reduce((a, b) => a + b, 0), avail = H - top - axisH - gap * (ratio.length - 1);
   const ys = [], hs = [];
   let y = top;
   ratio.forEach((r, i) => { hs[i] = avail * r / total; ys[i] = y; y += hs[i] + gap; });
   const v0 = view[0], v1 = view[1], pw = W - L - R;
   const x = t => L + (t - v0) / (v1 - v0) * pw;
-  const labels = narrow ? ["Python", "NVTX", "", "API", "GPU"] : ["Python", "NVTX", "", "CUDA API", "GPU"];
+  const labels = narrow ? ["Ch.tr.", "NVTX", "", "API", "GPU"] : ["Chương trình", "NVTX", "", "CUDA API", "GPU"];
   let h = `<defs><clipPath id="clipTl"><rect x="${L}" y="0" width="${pw}" height="${H}"/></clipPath></defs>`;
   ratio.forEach((r, i) => {
     h += `<rect x="${L}" y="${ys[i]}" width="${pw}" height="${hs[i]}" class="lane"/>`;
@@ -537,7 +853,7 @@ const draw = () => {
     const X0 = Math.max(x(e.s), L - 2), X1 = Math.min(x(e.s + e.d), W - R + 2), w = Math.max(X1 - X0, 1.5);
     const pad = e.lane === 2 ? 3 : 4, yy = ys[e.lane] + pad, hh = hs[e.lane] - 2 * pad;
     const on = sel && (sel === e || (sel.c !== null && sel.c === e.c));
-    const extra = e.k === "phase" && e.n.startsWith("phần đo") ? " meas" : "";
+    const extra = e.k === "phase" && e.n === "3 range NVTX" ? " meas" : "";
     h += `<rect data-i="${i}" x="${X0}" y="${yy}" width="${w}" height="${hh}" rx="2" class="ev ${e.k}${extra}${on ? " on" : ""}"/>`;
     const room = w - 10;
     const name = room > e.n.length * 7 ? e.n : (ALIAS[e.n] && room > ALIAS[e.n].length * 7 ? ALIAS[e.n] : "");
@@ -558,7 +874,7 @@ const show = e => {
   let t = `<b>${e.n}</b> · ${LANE[e.lane]} · bắt đầu ${e.s.toFixed(e.k === "phase" ? 0 : 3)} ms · dài ${fmt(e.d)} · ${HINT[e.k]}`;
   if (e.c !== null) {
     const o = ev.find(q => q !== e && q.c === e.c && q.lane !== e.lane);
-    if (o) t += e.lane === 4 ? ` · CPU launch nó bằng ${o.n} lúc ${o.s.toFixed(3)} ms` : ` · việc trên GPU: ${o.n}, bắt đầu lúc ${o.s.toFixed(3)} ms`;
+    if (o) t += e.lane === 4 ? ` · CPU gửi nó bằng ${o.n} lúc ${o.s.toFixed(3)} ms` : ` · việc trên GPU: ${o.n}, bắt đầu lúc ${o.s.toFixed(3)} ms`;
   }
   out.innerHTML = t;
 };
@@ -594,15 +910,60 @@ const go = key => {
 };
 document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => go(b.getAttribute("data-view"))));
 story.innerHTML = STORY.all;
-
-const roTl = new ResizeObserver(() => draw());
-roTl.observe(fig);
+new ResizeObserver(() => draw()).observe(fig);
 draw();
+
+/* cuda_api_sum of 23/12/2026: [name, group, total ns, calls, med ns, max ns, meaning] */
+const GROUPS = {wait: "Chờ GPU", load: "Nạp code lần đầu", send: "Gửi việc cho GPU", mem: "Bộ nhớ", init: "Khởi tạo, hỏi thông tin"};
+const GNOTE = {wait: "CPU đứng yên cho tới khi GPU xong việc.", load: "CUDA đưa code của kernel vào GPU, một lần cho mỗi thư viện.", send: "CPU gửi kernel, copy, memset vào hàng đợi rồi đi tiếp.", mem: "Cấp phát và trả bộ nhớ.", init: "CUDA runtime và driver tự chuẩn bị. Bỏ qua nhóm này."};
+const API = [
+  ["cuLibraryLoadData", "load", 70970381, 7, 11899468, 17825532, "CUDA nạp code kernel của một thư viện vào GPU, ở lần dùng đầu. 7 lần: kernel của <code>torch.randn</code> (7.9 ms), <code>naive_gemm</code> (0.08 ms), cuBLAS trong <code>torch.addmm</code> đầu tiên (4 lần: 3.4, 17.8, 12.4, 11.9 ms), <code>reduce_kernel</code> (17.5 ms)."],
+  ["cudaDeviceSynchronize", "wait", 56284991, 3, 6452, 56276325, "<code>torch.cuda.synchronize()</code>: CPU chờ GPU làm xong mọi việc đã nhận. 3 lần, ở cuối 3 range lớn."],
+  ["cudaStreamSynchronize", "wait", 44744044, 5, 11148828, 11150892, "<code>.item()</code>: CPU chờ GPU làm xong mọi việc của stream, rồi mới đọc số. 5 lần = 5 vòng lặp của item_in_loop."],
+  ["cudaLaunchKernel", "send", 5974647, 19, 3667, 5368899, "CPU gửi một kernel vào hàng đợi của GPU (launch). 19 = 3 <code>torch.randn</code> + 11 <code>gemm.naive</code> + 5 <code>.sum()</code>. <code>Max</code> là lần đầu launch <code>reduce_kernel</code>."],
+  ["cudaHostAlloc", "mem", 814311, 1, 814311, 814311, "Cấp phát bộ nhớ pinned trên CPU. 1 lần, ngay trước lần copy GPU → CPU đầu tiên của <code>.item()</code>."],
+  ["cuLibraryGetKernel", "load", 586400, 8, 1162, 252017, "Lấy handle của một kernel trong code vừa nạp. Đi kèm <code>cuLibraryLoadData</code>."],
+  ["cudaMalloc", "mem", 469430, 6, 77717, 146658, "Cấp phát bộ nhớ GPU. Chỉ có 6 lần, vì PyTorch giữ bộ nhớ đã cấp phát để dùng lại."],
+  ["cudaFree", "mem", 245845, 1, 245845, 245845, "Trả một vùng bộ nhớ GPU."],
+  ["cuKernelGetFunction", "load", 238953, 6, 301, 237480, "cuBLAS lấy hàm của <code>Kernel2</code> trước mỗi lần launch: 6 lần = 6 <code>torch.addmm</code>. Lần đầu dài 0.24 ms."],
+  ["cuStreamGetGreenCtx", "init", 211372, 25, 131, 206871, "Hỏi context của một stream. Một lần dài 0.21 ms trong warmup; 24 lần còn lại dưới 1 µs."],
+  ["cudaEventCreateWithFlags", "init", 177836, 18, 275.5, 168659, "Tạo một CUDA event (một mốc trong stream). Cả 18 lần nằm trong lần gọi <code>torch.addmm</code> đầu tiên. Lần đầu dài 0.17 ms."],
+  ["cuGetProcAddress_v2", "init", 176242, 880, 180, 5640, "CUDA runtime tra địa chỉ các hàm của driver, lúc khởi tạo. 880 lần trong 2.4 ms."],
+  ["cudaMemcpyAsync", "send", 155916, 22, 5220, 21902, "CPU gửi một lệnh copy. 22 = 11 <code>C.clone()</code> trong <code>gemm.naive</code> + 6 lần copy C trong <code>torch.addmm</code> (GPU → GPU, 4 MiB) + 5 <code>.item()</code> (GPU → CPU, 4 byte)."],
+  ["cudaMemsetAsync", "send", 44954, 11, 2805, 11511, "CPU gửi một lệnh ghi cùng một giá trị vào một vùng nhớ. 11 = 6 <code>torch.addmm</code> (512 byte) + 5 <code>.sum()</code> (4 byte)."],
+  ["cuLaunchKernel", "send", 38311, 6, 3431.5, 20408, "Launch bằng hàm của driver. cuBLAS dùng hàm này cho <code>Kernel2</code>: 6 lần."],
+  ["cudaGetDriverEntryPointByVersion", "init", 20288, 38, 395.5, 4900, "CUDA runtime tra một hàm của driver."],
+  ["cudaStreamIsCapturing", "init", 19747, 15, 400, 8446, "Hỏi một stream có đang ghi CUDA graph không."],
+  ["cuLogsRegisterCallback", "init", 8186, 1, 8186, 8186, "Đăng ký hàm nhận log của driver."],
+  ["cuInit", "init", 6372, 4, 1533, 1994, "Khởi tạo driver."],
+  ["cudaStreamGetCaptureInfo", "init", 3836, 6, 305, 1803, "Hỏi thông tin về việc ghi CUDA graph của một stream."],
+  ["cuKernelGetName", "init", 3826, 19, 170, 531, "Hỏi tên của một kernel."],
+  ["cuLogsUnregisterCallback", "init", 2785, 1, 2785, 2785, "Hủy đăng ký hàm nhận log."],
+  ["cuModuleGetLoadingMode", "init", 1532, 3, 150, 1232, "Hỏi chế độ nạp code của CUDA."],
+  ["cudaGetDeviceProperties", "init", 922, 2, 461, 541, "Hỏi thông số của GPU."]
+];
+const ns = v => v >= 1e6 ? (v / 1e6).toFixed(2) + " ms" : (v >= 1e3 ? (v / 1e3).toFixed(1) + " µs" : Math.round(v) + " ns");
+const sumAll = API.reduce((a, r) => a + r[2], 0);
+const gsum = {};
+API.forEach(r => { gsum[r[1]] = (gsum[r[1]] || 0) + r[2]; });
+const order = Object.keys(GROUPS).sort((a, b) => gsum[b] - gsum[a]);
+document.getElementById("gbar").innerHTML = order.map(g => `<i class="g-${g}" style="flex:${gsum[g]} 0 0" title="${GROUPS[g]}"></i>`).join("");
+document.getElementById("gkey").innerHTML = order.map(g => `<li><i class="g-${g}"></i><div>${GROUPS[g]}: <b>${(gsum[g] / 1e6).toFixed(1)} ms</b> · ${(100 * gsum[g] / sumAll).toFixed(1)} %</div><span>${GNOTE[g]}</span></li>`).join("");
+const tbody = document.querySelector("#apiTable tbody");
+tbody.innerHTML = API.map(r => `<tr data-g="${r[1]}"${r[1] === "init" ? ' class="dim"' : ""}><td><code>${r[0]}</code></td><td><span class="pill"><i class="g-${r[1]}"></i>${GROUPS[r[1]]}</span></td><td class="num">${ns(r[2])}</td><td class="num">${r[3]}</td><td class="num">${ns(r[4])}</td><td class="num">${ns(r[5])}</td><td>${r[6]}</td></tr>`).join("");
+const fch = document.getElementById("fchips");
+fch.innerHTML = `<button class="fchip" type="button" data-f="all" aria-pressed="true">Cả 24 dòng</button>` + order.map(g => `<button class="fchip" type="button" data-f="${g}" aria-pressed="false"><i class="g-${g}"></i>${GROUPS[g]} (${API.filter(r => r[1] === g).length})</button>`).join("");
+fch.addEventListener("click", q => {
+  const b = q.target.closest("[data-f]");
+  if (!b) return;
+  const f = b.getAttribute("data-f");
+  fch.querySelectorAll("[data-f]").forEach(o => o.setAttribute("aria-pressed", o === b ? "true" : "false"));
+  tbody.querySelectorAll("tr").forEach(tr => { tr.hidden = f !== "all" && tr.getAttribute("data-g") !== f; });
+});
 
 const selectText = el => { const r = document.createRange(); r.selectNodeContents(el); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); };
 document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", () => {
-  const box = b.closest(".cmd") || b.closest("tr");
-  const code = box.querySelector("pre code") || box.querySelector("code");
+  const code = b.closest(".cmd").querySelector("pre code");
   const done = ok => { b.textContent = ok ? "Đã chép" : "Đã chọn, bấm Ctrl+C"; setTimeout(() => { b.textContent = "Chép"; }, 1600); };
   try {
     navigator.clipboard.writeText(code.textContent).then(() => done(true), () => { selectText(code); done(false); });

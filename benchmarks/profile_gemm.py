@@ -2,7 +2,9 @@
 conda activate cxx
 ./script/nsys.sh gemm python ./benchmarks/profile_gemm.py
 nsys-ui reports/gemm.nsys-rep
-nsys stats --force-export=true -r cuda_gpu_kern_sum:base,cuda_api_sum reports/gemm.nsys-rep
+nsys stats --force-export=true --timeunit msec -r cuda_gpu_kern_sum:nvtx-name:base,cuda_api_sum reports/gemm.nsys-rep 2>&1 | tee reports/nsys_all.log
+nsys stats --force-export=true --timeunit msec --filter-nvtx measure -r cuda_gpu_kern_sum:base,cuda_api_sum reports/gemm.nsys-rep &>reports/nsys_measure.log
+nsys stats --force-export=true --timeunit msec -r nvtx_sum,nvtx_gpu_proj_sum reports/gemm.nsys-rep &>reports/nsys_nvtx_range.log
 """
 
 
@@ -20,7 +22,7 @@ B = torch.randn(n, n, device="cuda")
 C = torch.randn(n, n, device="cuda")
 
 with torch.cuda.nvtx.range("warmup"):
-    gemm.naive(A, B, C, 0.5, -0.1)
+    gemm.naive(A, B, C, 0.5, -0.1).sum().item()
     torch.addmm(C, A, B, beta=-0.1, alpha=0.5)
     torch.cuda.synchronize()
 
